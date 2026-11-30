@@ -32,7 +32,7 @@ function anilistTypeFor(mediaType: MediaType): 'MANGA' | 'ANIME' {
   return mediaType === 'anime' ? 'ANIME' : 'MANGA';
 }
 
-function comicTypeFromCountry(country: string | null): MediaType {
+export function comicTypeFromCountry(country: string | null): MediaType {
   if (country === 'KR') return 'manhwa';
   if (country === 'CN' || country === 'TW') return 'manhua';
   if (country === 'JP') return 'manga';

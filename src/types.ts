@@ -74,6 +74,9 @@ export interface MediaItem {
   year: number | null;
   externalIds: { anilistId?: number; tmdbId?: number; malId?: number; openLibraryId?: number; googleBooksId?: string; goodreadsId?: number };
   notes: string;
+  // epoch millis of the last status change (in-app edit, or the list-site
+  // edit a sync copied in). Lets a newer edit anywhere win over an older one.
+  statusChangedAt?: number;
   createdAt: any;
   updatedAt: any;
 }
@@ -81,7 +84,8 @@ export interface MediaItem {
 export interface UserConfig {
   statusConfig: Record<string, string>;
   malUsername?: string;
-  lastMalSync?: number; // epoch millis of the last successful MAL pull
+  anilistUsername?: string;
+  lastMalSync?: number; // epoch millis of the last successful MAL/AniList pull
 }
 
 export const DEFAULT_STATUSES = {
