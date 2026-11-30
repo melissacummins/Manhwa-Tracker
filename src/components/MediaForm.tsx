@@ -47,6 +47,7 @@ export function MediaForm({
   const [notes, setNotes] = useState(editingItem?.notes || '');
   const [duplicateFound, setDuplicateFound] = useState<MediaItem | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const tagSuggestions = useMemo(() => {
     const q = tagInput.trim().toLowerCase();
@@ -70,11 +71,12 @@ export function MediaForm({
   // Duplicate Check — compares both directions: the new entry's title AND
   // alt titles against every existing entry's title and alt titles, within
   // the same type group only (a novel and its manhwa adaptation share a
-  // title without being duplicates). Skipped once saved: the new doc echoes
-  // back into existingItems while the modal is still closing, and the form
-  // would briefly flag itself as a duplicate.
+  // title without being duplicates). Skipped from the moment Add is pressed:
+  // Firestore echoes the new doc into existingItems right away (before the
+  // save promise resolves), and the form would flag itself as a duplicate
+  // while the modal is closing.
   useEffect(() => {
-    if (!title || saved) {
+    if (!title || saving || saved) {
       setDuplicateFound(null);
       return;
     }
@@ -85,7 +87,7 @@ export function MediaForm({
       [m.title, ...m.alternativeTitles].some(n => ourNames.has(normalizeTitle(n)))
     );
     setDuplicateFound(found || null);
-  }, [title, altTitles, mediaType, existingItems, editingItem, saved]);
+  }, [title, altTitles, mediaType, existingItems, editingItem, saving, saved]);
 
   const handleSearch = async () => {
     if (!title.trim()) return;
@@ -124,8 +126,12 @@ export function MediaForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !user) return;
+    if (!title || !user || saving) return;
+    // Set before writing — see the duplicate check above
+    setSaving(true);
+    setDuplicateFound(null);
 
+    const statusChanged = !editingItem || editingItem.status !== status;
     const data = {
       mediaType,
       title,
@@ -141,6 +147,9 @@ export function MediaForm({
       rating,
       tags,
       notes,
+      // Marks an in-app status edit so the daily list sync won't overwrite
+      // it with an older status from MyAnimeList/AniList
+      ...(statusChanged ? { statusChangedAt: Date.now() } : {}),
       updatedAt: serverTimestamp(),
     };
 
@@ -155,6 +164,7 @@ export function MediaForm({
       setSaved(true);
       onClose();
     } catch (err) {
+      setSaving(false);
       handleFirestoreError(err, editingItem ? OperationType.UPDATE : OperationType.CREATE, 'users/media');
     }
   };
@@ -507,7 +517,8 @@ export function MediaForm({
         </button>
         <button
           type="submit"
-          className="btn-primary flex-1"
+          disabled={saving}
+          className="btn-primary flex-1 disabled:opacity-50"
         >
           {editingItem ? 'Save Changes' : 'Add Entry'}
         </button>

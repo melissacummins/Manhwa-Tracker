@@ -33,7 +33,7 @@ import { NostalgiaModal } from './components/NostalgiaModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SyncModal } from './components/SyncModal';
 import { captureTokenFromHash, getStoredToken, pushToAniList } from './lib/anilistPush';
-import { syncFromMal } from './lib/malSync';
+import { syncLists } from './lib/listSync';
 
 // Restore browsing state after a reload — phone browsers discard background
 // tabs, and without this the search and filters reset every time you return.
@@ -143,15 +143,17 @@ export default function App() {
     };
   }, [user]);
 
-  // Daily auto-sync, once per session: pull MAL (anime + manga lists), then
-  // push deltas to AniList if connected. Silent — failures wait for tomorrow.
+  // Daily auto-sync, once per session: pull MAL + AniList (anime + manga
+  // lists), then push deltas to AniList if connected. Silent — failures wait
+  // for tomorrow.
   const autoSyncAttempted = useRef(false);
   useEffect(() => {
-    if (autoSyncAttempted.current || !user || !settings?.malUsername || items.length === 0) return;
+    if (autoSyncAttempted.current || !user || items.length === 0) return;
+    if (!settings?.malUsername && !settings?.anilistUsername) return;
     const dayMs = 24 * 60 * 60 * 1000;
     if (Date.now() - (settings.lastMalSync ?? 0) < dayMs) return;
     autoSyncAttempted.current = true;
-    syncFromMal(user.uid, settings.malUsername, items)
+    syncLists(user.uid, { mal: settings.malUsername, anilist: settings.anilistUsername }, items)
       .then(() => {
         if (getStoredToken()) {
           return pushToAniList(items, () => {}, () => false).then(() => undefined);

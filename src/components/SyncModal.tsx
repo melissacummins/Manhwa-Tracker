@@ -3,7 +3,7 @@ import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, Link2, RefreshCw, XCirc
 import { motion } from 'motion/react';
 import { User } from '../firebase';
 import { anilistAuthUrl, getStoredToken, pushToAniList, PushProgress, PushResult } from '../lib/anilistPush';
-import { syncFromMal, MalSyncResult } from '../lib/malSync';
+import { syncLists, ListSyncResult } from '../lib/listSync';
 import { MediaItem, UserConfig } from '../types';
 
 export function SyncModal({
@@ -17,10 +17,11 @@ export function SyncModal({
   settings: UserConfig | null;
   onClose: () => void;
 }) {
-  // --- MAL pull state ---
+  // --- MAL + AniList pull state ---
   const [malUsername, setMalUsername] = useState(settings?.malUsername || '');
+  const [anilistUsername, setAnilistUsername] = useState(settings?.anilistUsername || '');
   const [malBusy, setMalBusy] = useState(false);
-  const [malResult, setMalResult] = useState<MalSyncResult | null>(null);
+  const [malResult, setMalResult] = useState<ListSyncResult | null>(null);
   const [malError, setMalError] = useState<string | null>(null);
 
   // --- AniList push state ---
@@ -32,13 +33,15 @@ export function SyncModal({
   const [pushError, setPushError] = useState<string | null>(null);
   const cancelled = useRef(false);
 
+  const canPull = !!(malUsername.trim() || anilistUsername.trim());
+
   const runMalSync = async () => {
-    if (!malUsername.trim()) return;
+    if (!canPull) return;
     setMalBusy(true);
     setMalError(null);
     setMalResult(null);
     try {
-      setMalResult(await syncFromMal(user.uid, malUsername.trim(), items));
+      setMalResult(await syncLists(user.uid, { mal: malUsername, anilist: anilistUsername }, items));
     } catch (err) {
       setMalError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -96,42 +99,63 @@ export function SyncModal({
           )}
         </div>
 
-        {/* ---- MAL pull ---- */}
+        {/* ---- MAL + AniList pull ---- */}
         <div className="p-6 space-y-3 border-b border-shelfline">
           <div className="flex items-center gap-2 font-bold text-stone-800">
             <ArrowDownToLine className="w-4 h-4 text-gold" />
-            Pull from MyAnimeList
+            Pull from MyAnimeList &amp; AniList
           </div>
           <p className="text-sm text-stone-500">
-            Brings in both your MAL lists — anime, and the manga list Mihon tracks to. New
-            titles are added; statuses and scores update. Your favorites, tags, and notes
-            here are never changed. Runs automatically about once a day after the first sync.
+            Brings in your anime and manga lists from both sites (fill in either or both). New
+            titles are added once, even if they're on both; statuses and scores update every
+            sync. If the two sites disagree, the most recent change wins — and a change you make
+            here wins over anything older on either site. Favorites, tags, and notes here are
+            never touched. Runs automatically about once a day after the first sync.
           </p>
-          <div className="flex gap-2">
+          <div className="space-y-2">
             <input
               type="text"
               value={malUsername}
               onChange={(e) => setMalUsername(e.target.value)}
-              placeholder="Your MAL username"
-              className="flex-1 min-w-0 px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl outline-none focus:ring-2 focus:ring-amber-500"
+              placeholder="MyAnimeList username"
+              className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl outline-none focus:ring-2 focus:ring-amber-500"
+            />
+            <input
+              type="text"
+              value={anilistUsername}
+              onChange={(e) => setAnilistUsername(e.target.value)}
+              placeholder="AniList username"
+              className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl outline-none focus:ring-2 focus:ring-amber-500"
             />
             <button
               onClick={runMalSync}
-              disabled={malBusy || !malUsername.trim()}
-              className="btn-primary flex-shrink-0 flex items-center gap-2 disabled:opacity-50"
+              disabled={malBusy || !canPull}
+              className="btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {malBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ArrowDownToLine className="w-4 h-4" />}
-              Sync
+              Sync now
             </button>
           </div>
           {settings?.lastMalSync && !malResult && !malError && (
             <p className="text-xs text-stone-400">Last synced {new Date(settings.lastMalSync).toLocaleString()}</p>
           )}
           {malResult && (
-            <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl p-3 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-              {malResult.total} on MAL · {malResult.added} added · {malResult.updated} updated · {malResult.unchanged} already current
-              {malResult.skippedNovels > 0 && ` · ${malResult.skippedNovels} novels skipped`}
+            <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl p-3 space-y-2">
+              <p className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                {malResult.total} on your lists · {malResult.added} added · {malResult.updated} updated · {malResult.unchanged} already current
+                {malResult.skippedNovels > 0 && ` · ${malResult.skippedNovels} novels skipped`}
+              </p>
+              {malResult.statusChanges.length > 0 && (
+                <ul className="text-xs text-emerald-800 list-disc pl-5 max-h-40 overflow-y-auto">
+                  {malResult.statusChanges.map(c => <li key={c}>{c}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
+          {malResult && malResult.warnings.length > 0 && (
+            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-100 rounded-xl p-3">
+              Partly synced — {malResult.warnings.join(' ')}
             </p>
           )}
           {malError && (
@@ -148,7 +172,7 @@ export function SyncModal({
           <p className="text-sm text-stone-500">
             Sends your statuses and ratings to your AniList account as a backup — anime and
             any manhwa/manga the library has matched. After the first push, only changed
-            entries are sent, and it re-runs automatically with the daily MAL sync.
+            entries are sent, and it re-runs automatically with the daily sync.
           </p>
 
           {!authUrl ? (
