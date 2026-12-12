@@ -24,7 +24,7 @@ import { ContinuePage, ExcitedPage } from './components/ContinuePage';
 import { DetailModal } from './components/DetailModal';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
-import { StatsBar } from './components/StatsBar';
+import { ShelfHeading, StatsBar } from './components/StatsBar';
 import { MediaCard } from './components/MediaCard';
 import { MediaForm } from './components/MediaForm';
 import { GoodreadsModal } from './components/GoodreadsModal';
@@ -554,7 +554,19 @@ export default function App() {
           </div>
         )}
 
-        <StatsBar items={typeFiltered} settings={settings} typeFilter={typeFilter} />
+        <StatsBar
+          items={typeFiltered}
+          settings={settings}
+          typeFilter={typeFilter}
+          statusFilter={statusFilter}
+          onStatusFilter={setStatusFilter}
+        />
+        <ShelfHeading
+          count={filteredItems.length}
+          typeFilter={typeFilter}
+          statusFilter={statusFilter}
+          onClear={() => setStatusFilter('All')}
+        />
 
         {/* List / Shelf */}
         <div className={cn(
