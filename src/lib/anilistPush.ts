@@ -2,14 +2,14 @@
 //
 // Uses AniList's implicit-grant OAuth (pure browser, no server, no secret):
 // the user authorizes once, the token lands in the URL hash, and we keep it
-// in localStorage (AniList tokens last ~1 year). Pushing sends status and
+// on the device and the account (tokenStore; AniList tokens last ~1 year). Pushing sends status and
 // score for every entry that has (or can resolve) an AniList id. Entries are
 // skipped when they haven't changed since the last successful push.
 
 import { MediaItem, typeGroupOf } from '../types';
 import { anilistRequest } from './metadata';
+import { clearToken, getToken, setToken } from './tokenStore';
 
-const TOKEN_KEY = 'cc-anilist-token';
 const PUSHED_KEY = 'cc-anilist-pushed'; // itemId -> updatedAt millis at last push
 export const PUSH_MARGIN_MS = 5 * 60 * 1000;
 
@@ -28,11 +28,11 @@ export function anilistAuthUrl(): string | null {
 }
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return getToken('anilist');
 }
 
 export function clearStoredToken() {
-  localStorage.removeItem(TOKEN_KEY);
+  clearToken('anilist');
 }
 
 // Call on app load: captures the token AniList appends to the URL hash
@@ -40,7 +40,7 @@ export function clearStoredToken() {
 export function captureTokenFromHash(): boolean {
   const match = window.location.hash.match(/access_token=([^&]+)/);
   if (!match) return false;
-  localStorage.setItem(TOKEN_KEY, match[1]);
+  setToken('anilist', match[1]);
   history.replaceState(null, '', window.location.pathname + window.location.search);
   return true;
 }
