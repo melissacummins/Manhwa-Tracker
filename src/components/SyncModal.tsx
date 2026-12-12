@@ -31,10 +31,9 @@ export function SyncModal({
   const connected = !!getStoredToken();
   const authUrl = anilistAuthUrl();
   const [malConnected, setMalConnected] = useState(isMalConnected());
-  // iPhone home-screen apps hand MAL's sign-in to a separate browser layer
-  // that can't return to the app — connect from Safari instead
-  const isHomeScreenApp = (navigator as Navigator & { standalone?: boolean }).standalone === true ||
-    window.matchMedia?.('(display-mode: standalone)').matches;
+  // Only iPhone/iPad home-screen apps keep sign-in storage separate from Safari;
+  // on Android the installed app shares storage with Chrome, so Connect works there.
+  const isHomeScreenApp = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   const [pushBusy, setPushBusy] = useState(false);
   const [pushProgress, setPushProgress] = useState<(PushProgress & { site: string }) | null>(null);
   const [pushResults, setPushResults] = useState<{ site: string; result: PushResult }[]>([]);
