@@ -4,17 +4,20 @@ import { motion } from 'motion/react';
 import { User } from '../firebase';
 import { anilistAuthUrl, getStoredToken, pushToAniList, PushProgress, PushResult } from '../lib/anilistPush';
 import { syncLists, ListSyncResult } from '../lib/listSync';
+import { disconnectMal, isMalConnected, pushToMal, startMalConnect } from '../lib/malPush';
 import { MediaItem, UserConfig } from '../types';
 
 export function SyncModal({
   user,
   items,
   settings,
+  malConnectError,
   onClose,
 }: {
   user: User;
   items: MediaItem[];
   settings: UserConfig | null;
+  malConnectError?: string | null;
   onClose: () => void;
 }) {
   // --- MAL + AniList pull state ---
@@ -24,13 +27,14 @@ export function SyncModal({
   const [malResult, setMalResult] = useState<ListSyncResult | null>(null);
   const [malError, setMalError] = useState<string | null>(null);
 
-  // --- AniList push state ---
+  // --- Push state (AniList + MAL) ---
   const connected = !!getStoredToken();
   const authUrl = anilistAuthUrl();
+  const [malConnected, setMalConnected] = useState(isMalConnected());
   const [pushBusy, setPushBusy] = useState(false);
-  const [pushProgress, setPushProgress] = useState<PushProgress | null>(null);
-  const [pushResult, setPushResult] = useState<PushResult | null>(null);
-  const [pushError, setPushError] = useState<string | null>(null);
+  const [pushProgress, setPushProgress] = useState<(PushProgress & { site: string }) | null>(null);
+  const [pushResults, setPushResults] = useState<{ site: string; result: PushResult }[]>([]);
+  const [pushError, setPushError] = useState<string | null>(malConnectError || null);
   const cancelled = useRef(false);
 
   const canPull = !!(malUsername.trim() || anilistUsername.trim());
@@ -52,17 +56,42 @@ export function SyncModal({
   const runPush = async () => {
     setPushBusy(true);
     setPushError(null);
-    setPushResult(null);
+    setPushResults([]);
     cancelled.current = false;
+    const errors: string[] = [];
     try {
-      const result = await pushToAniList(items, setPushProgress, () => cancelled.current);
-      if (result) {
-        setPushResult(result);
-        if (result.tokenExpired) setPushError('Your AniList connection expired — connect again, then push.');
+      if (connected) {
+        try {
+          const result = await pushToAniList(items, p => setPushProgress({ ...p, site: 'AniList' }), () => cancelled.current);
+          if (result) {
+            setPushResults(r => [...r, { site: 'AniList', result }]);
+            if (result.tokenExpired) errors.push('Your AniList connection expired — connect again, then push.');
+          }
+        } catch (err) {
+          errors.push(`AniList: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
-    } catch (err) {
-      setPushError(err instanceof Error ? err.message : String(err));
+      if (malConnected && !cancelled.current) {
+        try {
+          const result = await pushToMal(
+            items,
+            p => setPushProgress({ ...p, site: 'MyAnimeList' }),
+            () => cancelled.current,
+            settings?.malUsername || malUsername.trim() || undefined,
+          );
+          if (result) {
+            setPushResults(r => [...r, { site: 'MyAnimeList', result }]);
+            if (result.tokenExpired) {
+              setMalConnected(false);
+              errors.push('Your MyAnimeList connection expired — connect again, then push.');
+            }
+          }
+        } catch (err) {
+          errors.push(`MyAnimeList: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
     } finally {
+      if (errors.length) setPushError(errors.join(' '));
       setPushBusy(false);
       setPushProgress(null);
     }
@@ -163,74 +192,98 @@ export function SyncModal({
           )}
         </div>
 
-        {/* ---- AniList push ---- */}
+        {/* ---- Push to AniList + MAL ---- */}
         <div className="p-6 space-y-3">
           <div className="flex items-center gap-2 font-bold text-stone-800">
             <ArrowUpFromLine className="w-4 h-4 text-gold" />
-            Push to AniList
+            Send to AniList &amp; MyAnimeList
           </div>
           <p className="text-sm text-stone-500">
-            Sends your statuses and ratings to your AniList account as a backup — anime and
-            any manhwa/manga the library has matched. After the first push, only changed
-            entries are sent, and it re-runs automatically with the daily sync.
+            Sends your statuses and ratings out to whichever sites are connected — including
+            titles you added here that aren't on them yet. Saving an edit sends that title right
+            away; everything else goes out with the daily sync. A change made more recently on
+            MyAnimeList is never overwritten.
           </p>
 
-          {!authUrl ? (
-            <p className="text-sm text-stone-500 bg-stone-50 border border-stone-200 rounded-xl p-3">
-              Not configured yet: add <code className="text-xs">VITE_ANILIST_CLIENT_ID</code> in
-              Vercel's environment variables and redeploy.
-            </p>
-          ) : !connected ? (
-            <a href={authUrl} className="btn-primary inline-flex items-center gap-2">
-              <Link2 className="w-4 h-4" />
-              Connect AniList
-            </a>
-          ) : (
-            <>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={runPush}
-                  disabled={pushBusy}
-                  className="btn-primary flex items-center gap-2 disabled:opacity-50"
-                >
-                  {pushBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ArrowUpFromLine className="w-4 h-4" />}
-                  Push now
-                </button>
+          <div className="space-y-2">
+            {/* AniList connection */}
+            <div className="flex items-center justify-between gap-3 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2.5">
+              <span className="text-sm font-medium text-stone-700">AniList</span>
+              {!authUrl ? (
+                <span className="text-xs text-stone-400">
+                  Needs <code>VITE_ANILIST_CLIENT_ID</code> in Vercel
+                </span>
+              ) : connected ? (
                 <span className="text-xs text-emerald-700 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Connected
                 </span>
-              </div>
-              {pushBusy && pushProgress && (
-                <div className="space-y-2">
-                  <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-gold rounded-full transition-all" style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="flex justify-between text-xs text-stone-400">
-                    <span className="truncate pr-3">{pushProgress.detail}</span>
-                    <span className="flex-shrink-0">{pushProgress.current}/{pushProgress.total}</span>
-                  </div>
-                  <button
-                    onClick={() => { cancelled.current = true; }}
-                    className="btn-secondary w-full py-2 text-sm"
-                  >
-                    Pause (resumes where it left off)
-                  </button>
-                </div>
+              ) : (
+                <a href={authUrl} className="text-sm font-bold text-gold hover:underline">Connect</a>
               )}
-            </>
+            </div>
+            {/* MAL connection */}
+            <div className="flex items-center justify-between gap-3 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2.5">
+              <span className="text-sm font-medium text-stone-700">MyAnimeList</span>
+              {malConnected ? (
+                <span className="text-xs text-emerald-700 flex items-center gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Connected
+                  {!pushBusy && (
+                    <button
+                      onClick={() => { disconnectMal(); setMalConnected(false); }}
+                      className="text-stone-400 hover:text-red-500 underline"
+                    >
+                      disconnect
+                    </button>
+                  )}
+                </span>
+              ) : (
+                <button onClick={startMalConnect} className="text-sm font-bold text-gold hover:underline">
+                  Connect
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(connected || malConnected) && (
+            <button
+              onClick={runPush}
+              disabled={pushBusy}
+              className="btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {pushBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ArrowUpFromLine className="w-4 h-4" />}
+              Push now
+            </button>
           )}
 
-          {pushResult && !pushResult.tokenExpired && (
-            <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl p-3">
-              Pushed {pushResult.pushed} · {pushResult.skipped} already current
-              {pushResult.failed > 0 && ` · ${pushResult.failed} couldn't be matched`}
-            </p>
+          {pushBusy && pushProgress && (
+            <div className="space-y-2">
+              <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden">
+                <div className="h-full bg-gold rounded-full transition-all" style={{ width: `${pct}%` }} />
+              </div>
+              <div className="flex justify-between text-xs text-stone-400">
+                <span className="truncate pr-3">{pushProgress.site}: {pushProgress.detail}</span>
+                <span className="flex-shrink-0">{pushProgress.current}/{pushProgress.total}</span>
+              </div>
+              <button
+                onClick={() => { cancelled.current = true; }}
+                className="btn-secondary w-full py-2 text-sm"
+              >
+                Pause (resumes where it left off)
+              </button>
+            </div>
           )}
+
+          {pushResults.filter(r => !r.result.tokenExpired).map(({ site, result }) => (
+            <p key={site} className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl p-3">
+              {site}: sent {result.pushed} · {result.skipped} already current
+              {result.failed > 0 && ` · ${result.failed} couldn't be matched`}
+            </p>
+          ))}
           {pushError && (
             <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl p-3">{pushError}</p>
           )}
           <p className="text-xs text-stone-400">
-            First push covers everything and takes a while (AniList limits speed) — keep the tab open,
+            The first push to each site can take a while (they limit speed) — keep the tab open,
             or pause anytime. Later pushes only send what changed.
           </p>
         </div>

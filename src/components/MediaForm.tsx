@@ -12,6 +12,8 @@ import {
   User,
 } from '../firebase';
 import { searchMetadata, MetadataError, MetadataResult } from '../lib/metadata';
+import { pushOneToAniList } from '../lib/anilistPush';
+import { pushOneToMal } from '../lib/malPush';
 import { cn } from '../lib/utils';
 import { MediaItem, MediaType, TYPE_GROUPS, typeGroupOf, displayStatus, UserConfig, normalizeTitle } from '../types';
 
@@ -155,11 +157,21 @@ export function MediaForm({
 
     try {
       const mediaCollection = collection(db, 'users', user.uid, 'media');
+      let itemId: string;
       if (editingItem) {
+        itemId = editingItem.id;
         await updateDoc(doc(mediaCollection, editingItem.id), data);
       } else {
         const newDocRef = doc(mediaCollection);
+        itemId = newDocRef.id;
         await setDoc(newDocRef, { ...data, createdAt: serverTimestamp() });
+      }
+      // Send the status/rating out to connected list sites right away when
+      // they changed (background — the daily push retries anything that fails)
+      const listChanged = !editingItem || statusChanged || editingItem.rating !== rating;
+      if (listChanged) {
+        const pushed = { ...(editingItem || {}), ...data, id: itemId } as unknown as MediaItem;
+        void pushOneToAniList(pushed).then(() => pushOneToMal(pushed));
       }
       setSaved(true);
       onClose();

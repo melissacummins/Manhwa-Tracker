@@ -11,6 +11,7 @@ import { anilistRequest } from './metadata';
 
 const TOKEN_KEY = 'cc-anilist-token';
 const PUSHED_KEY = 'cc-anilist-pushed'; // itemId -> updatedAt millis at last push
+export const PUSH_MARGIN_MS = 5 * 60 * 1000;
 
 const STATUS_MAP: Record<string, string> = {
   'Reading': 'CURRENT',
@@ -107,6 +108,53 @@ async function anilistGraphQL(token: string, query: string, variables: Record<st
   throw new Error('AniList rate limit would not clear — try again later.');
 }
 
+// Sends one item's status + score. Returns false when it has no AniList match.
+async function sendItem(token: string, item: MediaItem): Promise<boolean> {
+  let mediaId = item.externalIds?.anilistId;
+  if (!mediaId && item.externalIds?.malId) {
+    // MAL anime ids and manga ids are separate spaces — resolve with the right type
+    const anilistType = typeGroupOf(item.mediaType) === 'anime' ? 'ANIME' : 'MANGA';
+    const data = await anilistGraphQL(token,
+      `query ($idMal: Int, $type: MediaType) { Media(idMal: $idMal, type: $type) { id } }`,
+      { idMal: item.externalIds.malId, type: anilistType });
+    mediaId = data?.Media?.id;
+  }
+  if (!mediaId) return false;
+
+  const variables: Record<string, unknown> = {
+    mediaId,
+    status: STATUS_MAP[item.status],
+  };
+  if (item.rating != null) variables.score = item.rating * 2; // 1–5 stars -> 10-point
+
+  await anilistGraphQL(token,
+    `mutation ($mediaId: Int, $status: MediaListStatus, $score: Float) {
+      SaveMediaListEntry(mediaId: $mediaId, status: $status, score: $score) { id }
+    }`,
+    variables);
+  return true;
+}
+
+// Push a single just-edited item right away (fire-and-forget from the edit
+// form). Marks it pushed so the daily push doesn't resend it.
+export async function pushOneToAniList(item: MediaItem): Promise<void> {
+  const token = getStoredToken();
+  const group = typeGroupOf(item.mediaType);
+  if (!token || !STATUS_MAP[item.status] || (group !== 'anime' && group !== 'comics')) return;
+  if (!item.externalIds?.anilistId && !item.externalIds?.malId) return;
+  try {
+    if (await sendItem(token, item)) {
+      const pushedMap = loadPushed();
+      // Margin covers the server timestamp landing a little after this clock
+      pushedMap[item.id] = Date.now() + PUSH_MARGIN_MS;
+      try { localStorage.setItem(PUSHED_KEY, JSON.stringify(pushedMap)); } catch { /* non-fatal */ }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'TOKEN_EXPIRED') clearStoredToken();
+    // Otherwise the daily push retries it
+  }
+}
+
 export async function pushToAniList(
   items: MediaItem[],
   onProgress: (p: PushProgress) => void,
@@ -151,32 +199,12 @@ export async function pushToAniList(
     });
 
     try {
-      let mediaId = item.externalIds?.anilistId;
-      if (!mediaId && item.externalIds?.malId) {
-        // MAL anime ids and manga ids are separate spaces — resolve with the right type
-        const anilistType = typeGroupOf(item.mediaType) === 'anime' ? 'ANIME' : 'MANGA';
-        const data = await anilistGraphQL(token,
-          `query ($idMal: Int, $type: MediaType) { Media(idMal: $idMal, type: $type) { id } }`,
-          { idMal: item.externalIds.malId, type: anilistType });
-        mediaId = data?.Media?.id;
-      }
-      if (!mediaId) {
+      const ok = await sendItem(token, item);
+      if (!ok) {
         result.failed++;
         result.failures.push(`${item.title} — no AniList match`);
         continue;
       }
-
-      const variables: Record<string, unknown> = {
-        mediaId,
-        status: STATUS_MAP[item.status],
-      };
-      if (item.rating != null) variables.score = item.rating * 2; // 1–5 stars -> 10-point
-
-      await anilistGraphQL(token,
-        `mutation ($mediaId: Int, $status: MediaListStatus, $score: Float) {
-          SaveMediaListEntry(mediaId: $mediaId, status: $status, score: $score) { id }
-        }`,
-        variables);
 
       pushedMap[item.id] = changedAt || Date.now();
       result.pushed++;
