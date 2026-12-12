@@ -36,6 +36,7 @@ import { captureTokenFromHash, getStoredToken, pushToAniList } from './lib/anili
 import { captureMalCode, isMalConnected, pushToMal } from './lib/malPush';
 import { syncLists } from './lib/listSync';
 import { syncTokens } from './lib/tokenStore';
+import { AiringInfo, cachedSeriesInfo, fetchAiringInfo, infoFor, seriesKey } from './lib/airing';
 
 // Restore browsing state after a reload — phone browsers discard background
 // tabs, and without this the search and filters reset every time you return.
@@ -170,6 +171,24 @@ export default function App() {
   // Latest library snapshot — the push must see what the pull just wrote
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // The series' own publishing status (finished / ongoing / counts) for every
+  // manhwa and anime, from cache first and then AniList for anything stale.
+  // Re-runs only when the set of linked titles changes, not on every edit.
+  const [airing, setAiring] = useState<Record<string, AiringInfo>>({});
+  const seriesKeys = useMemo(
+    () => Array.from(new Set(items.map(seriesKey).filter(Boolean))).sort().join(','),
+    [items]
+  );
+  useEffect(() => {
+    if (!seriesKeys) return;
+    let cancelled = false;
+    const current = itemsRef.current;
+    setAiring(cachedSeriesInfo(current));
+    fetchAiringInfo(current, map => { if (!cancelled) setAiring(map); }, () => cancelled)
+      .then(map => { if (!cancelled) setAiring(map); });
+    return () => { cancelled = true; };
+  }, [seriesKeys]);
+
   useEffect(() => {
     if (autoSyncAttempted.current || !user || !tokensReady || items.length === 0) return;
     if (!settings?.malUsername && !settings?.anilistUsername) return;
@@ -355,13 +374,14 @@ export default function App() {
         activePage={page}
         onNavigate={setPage}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onAdd={() => { setEditingItem(null); setIsAddModalOpen(true); }}
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {page === 'continue' ? (
-          <ContinuePage items={items} onOpen={setDetailItem} />
+          <ContinuePage items={items} airing={airing} onOpen={setDetailItem} />
         ) : page === 'excited' ? (
-          <ExcitedPage items={items} onOpen={setDetailItem} />
+          <ExcitedPage items={items} airing={airing} onOpen={setDetailItem} />
         ) : (<>
         {/* Controls */}
         <div className="flex flex-col md:flex-row gap-4 mb-4">
@@ -548,6 +568,7 @@ export default function App() {
               item={item}
               settings={settings}
               view={view}
+              airing={infoFor(item, airing)}
               onOpen={() => setDetailItem(item)}
               onEdit={() => {
                 setEditingItem(item);
@@ -623,6 +644,7 @@ export default function App() {
           <DetailModal
             item={items.find(m => m.id === detailItem.id) || detailItem}
             settings={settings}
+            airing={infoFor(items.find(m => m.id === detailItem.id) || detailItem, airing)}
             onClose={() => setDetailItem(null)}
             onEdit={() => {
               setEditingItem(items.find(m => m.id === detailItem.id) || detailItem);

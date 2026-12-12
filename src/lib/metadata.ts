@@ -9,6 +9,7 @@ export interface MetadataResult {
   coverUrl: string | null;
   year: number | null;
   suggestedMediaType: MediaType;
+  seriesStatus?: string | null; // "Ongoing" / "Finished · 64 ch" — AniList results only
 }
 
 export class MetadataError extends Error {}
@@ -24,6 +25,9 @@ query ($search: String, $type: MediaType) {
       startDate { year }
       countryOfOrigin
       format
+      status
+      chapters
+      episodes
     }
   }
 }`;
@@ -37,6 +41,16 @@ export function comicTypeFromCountry(country: string | null): MediaType {
   if (country === 'CN' || country === 'TW') return 'manhua';
   if (country === 'JP') return 'manga';
   return 'manhwa';
+}
+
+function searchStatusLabel(status: string | null, count: number | null, unit: string): string | null {
+  const n = count ? ` · ${count} ${unit}` : '';
+  if (status === 'FINISHED') return `Finished${n}`;
+  if (status === 'RELEASING') return `Ongoing${n}`;
+  if (status === 'HIATUS') return 'On hiatus';
+  if (status === 'CANCELLED') return 'Cancelled';
+  if (status === 'NOT_YET_RELEASED') return 'Not released yet';
+  return null;
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -93,6 +107,7 @@ async function searchAniList(search: string, mediaType: MediaType): Promise<Meta
         coverUrl: m.coverImage?.large || null,
         year: m.startDate?.year ?? null,
         suggestedMediaType: mediaType === 'anime' ? 'anime' as const : comicTypeFromCountry(m.countryOfOrigin),
+        seriesStatus: searchStatusLabel(m.status, mediaType === 'anime' ? m.episodes : m.chapters, mediaType === 'anime' ? 'ep' : 'ch'),
       };
     })
     .filter(r => r.title);
