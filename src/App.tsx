@@ -33,6 +33,7 @@ import { NostalgiaModal } from './components/NostalgiaModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SyncModal } from './components/SyncModal';
 import { captureTokenFromHash, getStoredToken, pushToAniList } from './lib/anilistPush';
+import { captureMalCode, isMalConnected, pushToMal } from './lib/malPush';
 import { syncLists } from './lib/listSync';
 
 // Restore browsing state after a reload — phone browsers discard background
@@ -71,6 +72,16 @@ export default function App() {
   const [isGoodreadsOpen, setIsGoodreadsOpen] = useState(false);
   // Open the sync panel when returning from AniList's authorize screen
   const [isSyncOpen, setIsSyncOpen] = useState(() => captureTokenFromHash());
+  // ...and when returning from MyAnimeList's authorize screen
+  const [malConnectError, setMalConnectError] = useState<string | null>(null);
+  useEffect(() => {
+    captureMalCode()
+      .then(connected => { if (connected) setIsSyncOpen(true); })
+      .catch(err => {
+        setMalConnectError(err instanceof Error ? err.message : String(err));
+        setIsSyncOpen(true);
+      });
+  }, []);
   const [editingItem, setEditingItem] = useState<MediaItem | null>(null);
   const [detailItem, setDetailItem] = useState<MediaItem | null>(null);
   const [sortBy, setSortBy] = useState<'title-asc' | 'title-desc' | 'updated' | 'added' | 'year'>(savedUi.sortBy || 'title-asc');
@@ -144,9 +155,12 @@ export default function App() {
   }, [user]);
 
   // Daily auto-sync, once per session: pull MAL + AniList (anime + manga
-  // lists), then push deltas to AniList if connected. Silent — failures wait
-  // for tomorrow.
+  // lists), then push deltas out to AniList and MAL where connected. Silent —
+  // failures wait for tomorrow.
   const autoSyncAttempted = useRef(false);
+  // Latest library snapshot — the push must see what the pull just wrote
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   useEffect(() => {
     if (autoSyncAttempted.current || !user || items.length === 0) return;
     if (!settings?.malUsername && !settings?.anilistUsername) return;
@@ -154,10 +168,12 @@ export default function App() {
     if (Date.now() - (settings.lastMalSync ?? 0) < dayMs) return;
     autoSyncAttempted.current = true;
     syncLists(user.uid, { mal: settings.malUsername, anilist: settings.anilistUsername }, items)
-      .then(() => {
-        if (getStoredToken()) {
-          return pushToAniList(items, () => {}, () => false).then(() => undefined);
-        }
+      .then(async () => {
+        // Push only after pulling, so a newer edit on either site is in the
+        // library before anything is sent back out
+        await new Promise(r => setTimeout(r, 1500)); // let the pull's writes reach itemsRef
+        if (getStoredToken()) await pushToAniList(itemsRef.current, () => {}, () => false).catch(() => undefined);
+        if (isMalConnected()) await pushToMal(itemsRef.current, () => {}, () => false, settings.malUsername).catch(() => undefined);
       })
       .catch(() => { /* retry next visit */ });
   }, [user, settings, items]);
@@ -651,7 +667,8 @@ export default function App() {
             user={user}
             items={items}
             settings={settings}
-            onClose={() => setIsSyncOpen(false)}
+            malConnectError={malConnectError}
+            onClose={() => { setIsSyncOpen(false); setMalConnectError(null); }}
           />
         )}
       </AnimatePresence>
