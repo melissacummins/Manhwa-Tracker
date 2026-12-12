@@ -2,15 +2,15 @@
 //
 // MAL needs a real OAuth login (PKCE). Its endpoints block browser requests,
 // so /api/mal-auth does the consent redirect + token exchange and
-// /api/mal-update relays each list update. Tokens live in localStorage
-// (access ~31 days, refreshed automatically). Like the AniList push, entries
+// /api/mal-update relays each list update. Tokens live on the device and
+// the account (tokenStore; access ~31 days, refreshed automatically). Like the AniList push, entries
 // are skipped when they haven't changed since the last successful push.
 
 import { MediaItem, typeGroupOf } from '../types';
 import { anilistRequest } from './metadata';
 import { PUSH_MARGIN_MS, PushProgress, PushResult } from './anilistPush';
+import { clearToken, getToken, setToken } from './tokenStore';
 
-const TOKEN_KEY = 'cc-mal-token';
 const PUSHED_KEY = 'cc-mal-pushed'; // itemId -> updatedAt millis at last push
 const PKCE_KEY = 'cc-mal-pkce';
 
@@ -39,7 +39,7 @@ const redirectUri = () => `${window.location.origin}/`;
 
 function loadToken(): MalToken | null {
   try {
-    const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+    const t = JSON.parse(getToken('mal') || 'null');
     return t?.access_token ? t : null;
   } catch {
     return null;
@@ -52,7 +52,7 @@ function saveToken(json: { access_token: string; refresh_token: string; expires_
     refresh_token: json.refresh_token,
     expiresAt: Date.now() + (json.expires_in ?? 2_592_000) * 1000,
   };
-  localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+  setToken('mal', JSON.stringify(token));
 }
 
 export function isMalConnected(): boolean {
@@ -60,7 +60,7 @@ export function isMalConnected(): boolean {
 }
 
 export function disconnectMal() {
-  localStorage.removeItem(TOKEN_KEY);
+  clearToken('mal');
 }
 
 function randomString(len: number): string {
@@ -74,7 +74,7 @@ function randomString(len: number): string {
 export function startMalConnect() {
   const verifier = randomString(96);
   const state = randomString(24);
-  sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state }));
+  localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state }));
   const params = new URLSearchParams({
     action: 'authorize',
     challenge: verifier, // MAL only supports the "plain" method
@@ -91,20 +91,31 @@ export async function captureMalCode(): Promise<boolean> {
   const params = new URLSearchParams(window.location.search);
   const code = params.get('code');
   const state = params.get('state');
-  if (!code || !state) return false;
+  const error = params.get('error');
+  if (!state || (!code && !error)) return false;
 
   let pkce: { verifier: string; state: string } | null = null;
-  try { pkce = JSON.parse(sessionStorage.getItem(PKCE_KEY) || 'null'); } catch { /* ignore */ }
-  if (!pkce || pkce.state !== state) return false; // not ours
-  sessionStorage.removeItem(PKCE_KEY);
+  try { pkce = JSON.parse(localStorage.getItem(PKCE_KEY) || 'null'); } catch { /* ignore */ }
   history.replaceState(null, '', window.location.pathname + window.location.hash);
+  if (error) {
+    localStorage.removeItem(PKCE_KEY);
+    throw new Error(params.get('message') || `MyAnimeList didn't connect (${error}).`);
+  }
+  if (!pkce || pkce.state !== state) {
+    // Started somewhere whose storage this browser can't see — typically the
+    // iPhone home-screen app, which hands sign-in to Safari
+    throw new Error(
+      "MyAnimeList sign-in finished in a different browser than it started in. Open the tracker in Safari (not the home-screen icon) or on a computer, tap Connect there, and the home-screen app will pick up the connection.",
+    );
+  }
+  localStorage.removeItem(PKCE_KEY);
 
   const res = await fetch('/api/mal-auth', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       grant_type: 'authorization_code',
-      code,
+      code: code!,
       code_verifier: pkce.verifier,
       redirect_uri: redirectUri(),
     }),

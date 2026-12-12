@@ -35,6 +35,7 @@ import { SyncModal } from './components/SyncModal';
 import { captureTokenFromHash, getStoredToken, pushToAniList } from './lib/anilistPush';
 import { captureMalCode, isMalConnected, pushToMal } from './lib/malPush';
 import { syncLists } from './lib/listSync';
+import { syncTokens } from './lib/tokenStore';
 
 // Restore browsing state after a reload — phone browsers discard background
 // tabs, and without this the search and filters reset every time you return.
@@ -157,12 +158,20 @@ export default function App() {
   // Daily auto-sync, once per session: pull MAL + AniList (anime + manga
   // lists), then push deltas out to AniList and MAL where connected. Silent —
   // failures wait for tomorrow.
+  // Pull AniList/MAL connections saved on the account (e.g. connected in
+  // Safari) onto this device before anything pushes
+  const [tokensReady, setTokensReady] = useState(false);
+  useEffect(() => {
+    if (!user) { setTokensReady(false); return; }
+    syncTokens(user.uid).finally(() => setTokensReady(true));
+  }, [user]);
+
   const autoSyncAttempted = useRef(false);
   // Latest library snapshot — the push must see what the pull just wrote
   const itemsRef = useRef(items);
   itemsRef.current = items;
   useEffect(() => {
-    if (autoSyncAttempted.current || !user || items.length === 0) return;
+    if (autoSyncAttempted.current || !user || !tokensReady || items.length === 0) return;
     if (!settings?.malUsername && !settings?.anilistUsername) return;
     const dayMs = 24 * 60 * 60 * 1000;
     if (Date.now() - (settings.lastMalSync ?? 0) < dayMs) return;
@@ -176,7 +185,7 @@ export default function App() {
         if (isMalConnected()) await pushToMal(itemsRef.current, () => {}, () => false, settings.malUsername).catch(() => undefined);
       })
       .catch(() => { /* retry next visit */ });
-  }, [user, settings, items]);
+  }, [user, settings, items, tokensReady]);
 
   // Filtering and Sorting
   const typeFiltered = useMemo(

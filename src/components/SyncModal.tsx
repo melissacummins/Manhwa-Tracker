@@ -31,6 +31,9 @@ export function SyncModal({
   const connected = !!getStoredToken();
   const authUrl = anilistAuthUrl();
   const [malConnected, setMalConnected] = useState(isMalConnected());
+  // Only iPhone/iPad home-screen apps keep sign-in storage separate from Safari;
+  // on Android the installed app shares storage with Chrome, so Connect works there.
+  const isHomeScreenApp = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   const [pushBusy, setPushBusy] = useState(false);
   const [pushProgress, setPushProgress] = useState<(PushProgress & { site: string }) | null>(null);
   const [pushResults, setPushResults] = useState<{ site: string; result: PushResult }[]>([]);
@@ -202,7 +205,8 @@ export function SyncModal({
             Sends your statuses and ratings out to whichever sites are connected — including
             titles you added here that aren't on them yet. Saving an edit sends that title right
             away; everything else goes out with the daily sync. A change made more recently on
-            MyAnimeList is never overwritten.
+            MyAnimeList is never overwritten. A connection made on one device works on all of
+            them.
           </p>
 
           <div className="space-y-2">
@@ -216,6 +220,10 @@ export function SyncModal({
               ) : connected ? (
                 <span className="text-xs text-emerald-700 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Connected
+                </span>
+              ) : isHomeScreenApp ? (
+                <span className="text-xs text-stone-500 text-right max-w-[60%]">
+                  Connect from Safari or a computer — it'll then work here too
                 </span>
               ) : (
                 <a href={authUrl} className="text-sm font-bold text-gold hover:underline">Connect</a>
@@ -235,6 +243,10 @@ export function SyncModal({
                       disconnect
                     </button>
                   )}
+                </span>
+              ) : isHomeScreenApp ? (
+                <span className="text-xs text-stone-500 text-right max-w-[60%]">
+                  Connect from Safari or a computer — it'll then work here too
                 </span>
               ) : (
                 <button onClick={startMalConnect} className="text-sm font-bold text-gold hover:underline">
