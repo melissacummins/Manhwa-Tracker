@@ -1,4 +1,4 @@
-import { LibraryBig, LogOut, Settings } from 'lucide-react';
+import { LibraryBig, LogOut, Plus, Settings } from 'lucide-react';
 import { logout, User } from '../firebase';
 
 export function Header({
@@ -6,11 +6,13 @@ export function Header({
   activePage,
   onNavigate,
   onOpenSettings,
+  onAdd,
 }: {
   user: User;
   activePage: 'continue' | 'excited' | 'shelves';
   onNavigate: (page: 'continue' | 'excited' | 'shelves') => void;
   onOpenSettings: () => void;
+  onAdd: () => void;
 }) {
   const firstName = user.displayName?.split(' ')[0];
   const tab = (page: 'continue' | 'excited' | 'shelves', label: string) => (
@@ -34,21 +36,29 @@ export function Header({
             <span className="font-serif text-xl font-semibold hidden xs:block sm:block">
               {firstName ? `${firstName}’s ` : 'My '}<span className="text-gold">Library</span>
             </span>
-            <nav className="flex items-center gap-5 ml-4 sm:ml-8">
+            <nav className="flex items-center gap-3.5 sm:gap-5 ml-2 sm:ml-8">
               {tab('continue', 'Continue')}
               {tab('excited', 'Excited')}
               {tab('shelves', 'Shelves')}
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-4">
+          <div className="flex items-center gap-1.5 sm:gap-4">
+            <button
+              onClick={onAdd}
+              className="btn-primary flex items-center gap-1.5 px-3 sm:px-4"
+              title="Add a title"
+            >
+              <Plus className="w-5 h-5" />
+              <span className="hidden sm:inline">Add</span>
+            </button>
             <button
               onClick={onOpenSettings}
               className="p-2 text-stone-500 hover:bg-stone-100 rounded-xl transition-colors"
             >
               <Settings className="w-5 h-5" />
             </button>
-            <div className="h-8 w-px bg-stone-200" />
+            <div className="hidden sm:block h-8 w-px bg-stone-200" />
             <div className="flex items-center gap-3">
               <img
                 src={user.photoURL || ''}

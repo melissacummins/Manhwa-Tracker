@@ -107,6 +107,24 @@ export function MediaForm({
     }
   };
 
+  // Which search results are already in the library — shown on the result
+  // itself, so there's no surprise "duplicate" after picking one
+  const onListFor = (r: MetadataResult): MediaItem | undefined => {
+    const id = r.externalId;
+    const group = typeGroupOf(r.suggestedMediaType);
+    const names = new Set([r.title, ...r.alternativeTitles].map(normalizeTitle).filter(Boolean));
+    return existingItems.find(m =>
+      m.id !== editingItem?.id && (
+        (r.source === 'anilist' && m.externalIds?.anilistId === id) ||
+        (r.source === 'mal' && m.externalIds?.malId === id) ||
+        (r.source === 'tmdb' && m.externalIds?.tmdbId === id && m.mediaType === r.suggestedMediaType) ||
+        (r.source === 'googlebooks' && m.externalIds?.googleBooksId === id) ||
+        (r.source === 'openlibrary' && m.externalIds?.openLibraryId === id) ||
+        (typeGroupOf(m.mediaType) === group && [m.title, ...m.alternativeTitles].some(n => names.has(normalizeTitle(n))))
+      )
+    );
+  };
+
   const applyResult = (r: MetadataResult) => {
     setTitle(r.title);
     setAltTitles(Array.from(new Set([...r.alternativeTitles])));
@@ -267,7 +285,7 @@ export function MediaForm({
           {duplicateFound && (
             <div className="flex items-center gap-2 text-gold text-sm bg-amber-50 p-3 rounded-xl border border-amber-100">
               <AlertCircle className="w-4 h-4" />
-              <span>Duplicate found: <strong>{duplicateFound.title}</strong> is already in your list.</span>
+              <span>Already on your list: <strong>{duplicateFound.title}</strong> ({displayStatus(duplicateFound.status, duplicateFound.mediaType)}).</span>
             </div>
           )}
           {searchError && (
@@ -306,7 +324,9 @@ export function MediaForm({
               )}
             </label>
             <div className="flex gap-3 overflow-x-auto pb-2">
-              {results.map(r => (
+              {results.map(r => {
+                const onList = onListFor(r);
+                return (
                 <button
                   key={`${r.source}-${r.externalId}`}
                   type="button"
@@ -327,8 +347,15 @@ export function MediaForm({
                   <div className="mt-1 text-xs font-medium text-stone-700 line-clamp-2">{r.title}</div>
                   {r.author && <div className="text-xs text-stone-400 line-clamp-1">{r.author}</div>}
                   {r.year && <div className="text-xs text-stone-400">{r.year}</div>}
+                  {r.seriesStatus && <div className="text-xs text-stone-500 font-semibold">{r.seriesStatus}</div>}
+                  {onList && (
+                    <div className="mt-1 inline-block text-[10px] font-bold text-gold bg-amber-50 border border-amber-100 rounded-md px-1.5 py-0.5">
+                      On your list · {displayStatus(onList.status, onList.mediaType)}
+                    </div>
+                  )}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

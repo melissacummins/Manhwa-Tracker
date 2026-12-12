@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Copy, Check, Edit2, ExternalLink, Image as ImageIcon, RotateCcw, Star, Trash2, XCircle, Zap } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MediaItem, UserConfig, displayStatus, typeLabel } from '../types';
 import { cn } from '../lib/utils';
+import { AiringInfo, fetchTvSeriesSummary, seriesSummary } from '../lib/airing';
 
 function CopyText({ text, className }: { text: string; className?: string }) {
   const [copied, setCopied] = useState(false);
@@ -26,19 +27,36 @@ function CopyText({ text, className }: { text: string; className?: string }) {
 export function DetailModal({
   item,
   settings,
+  airing,
   onClose,
   onEdit,
   onDelete,
 }: {
   item: MediaItem;
   settings: UserConfig | null;
+  airing?: AiringInfo; // the series' own publishing status
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const statusColor = settings?.statusConfig[item.status] || '#94a3b8';
-  const anilistUrl = item.externalIds?.anilistId ? `https://anilist.co/manga/${item.externalIds.anilistId}` : null;
+  const anilistUrl = item.externalIds?.anilistId
+    ? `https://anilist.co/${item.mediaType === 'anime' ? 'anime' : 'manga'}/${item.externalIds.anilistId}`
+    : null;
+
+  // The series' real publishing status, kept apart from the user's own
+  const [tvSeries, setTvSeries] = useState<{ line: string; detail: string | null } | null>(null);
+  const tvId = item.mediaType === 'tv' ? item.externalIds?.tmdbId : undefined;
+  useEffect(() => {
+    setTvSeries(null);
+    if (!tvId) return;
+    let alive = true;
+    fetchTvSeriesSummary(tvId).then(s => { if (alive) setTvSeries(s); });
+    return () => { alive = false; };
+  }, [tvId]);
+  const series = tvId ? tvSeries : seriesSummary(item, airing);
+  const seriesSource = tvId ? 'TMDB' : 'AniList';
   const tmdbUrl = item.externalIds?.tmdbId
     ? `https://www.themoviedb.org/${item.mediaType === 'tv' ? 'tv' : 'movie'}/${item.externalIds.tmdbId}`
     : null;
@@ -173,6 +191,14 @@ export function DetailModal({
                 </span>
               )}
             </div>
+
+            {series && (
+              <div className="mt-4 bg-white/70 border border-shelfline rounded-xl px-4 py-3">
+                <div className="text-[11px] uppercase tracking-wider font-bold text-stone-400">The series on {seriesSource}</div>
+                <div className="font-semibold text-stone-800 mt-0.5">{series.line}</div>
+                {series.detail && <div className="text-xs text-stone-500 mt-0.5">{series.detail}</div>}
+              </div>
+            )}
 
             {item.tags.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">

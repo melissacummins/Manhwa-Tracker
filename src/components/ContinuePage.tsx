@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Image as ImageIcon, Zap } from 'lucide-react';
 import { MediaItem, typeGroupOf } from '../types';
-import { AiringInfo, airingLabel, fetchAiringInfo } from '../lib/airing';
+import { AiringInfo, airingLabel, infoFor } from '../lib/airing';
 import { cn } from '../lib/utils';
 
 const SECTION_CAP = 12;
@@ -55,7 +55,7 @@ function Section({
 }: {
   title: string;
   items: MediaItem[];
-  airing: Record<number, AiringInfo>;
+  airing: Record<string, AiringInfo>;
   sortMode: SortMode;
   onOpen: (item: MediaItem) => void;
 }) {
@@ -82,7 +82,7 @@ function Section({
           <Card
             key={item.id}
             item={item}
-            airing={item.externalIds?.anilistId ? airing[item.externalIds.anilistId] : undefined}
+            airing={infoFor(item, airing)}
             onOpen={() => onOpen(item)}
           />
         ))}
@@ -110,9 +110,11 @@ function Section({
 
 export function ContinuePage({
   items,
+  airing,
   onOpen,
 }: {
   items: MediaItem[];
+  airing: Record<string, AiringInfo>;
   onOpen: (item: MediaItem) => void;
 }) {
   const reading = useMemo(
@@ -128,15 +130,6 @@ export function ContinuePage({
     [items]
   );
   const [sortMode, setSortMode] = useState<SortMode>('recent');
-  const [airing, setAiring] = useState<Record<number, AiringInfo>>({});
-
-  useEffect(() => {
-    let alive = true;
-    fetchAiringInfo([...reading, ...watching]).then(info => {
-      if (alive) setAiring(info);
-    });
-    return () => { alive = false; };
-  }, [reading, watching]);
 
   return (
     <div>
@@ -174,9 +167,11 @@ export function ContinuePage({
 // The ⚡ anticipation list, as its own tab so it never gets buried
 export function ExcitedPage({
   items,
+  airing,
   onOpen,
 }: {
   items: MediaItem[];
+  airing: Record<string, AiringInfo>;
   onOpen: (item: MediaItem) => void;
 }) {
   const excited = useMemo(
@@ -185,14 +180,6 @@ export function ExcitedPage({
     [items]
   );
 
-  const [airing, setAiring] = useState<Record<number, AiringInfo>>({});
-  useEffect(() => {
-    let alive = true;
-    fetchAiringInfo(excited).then(info => {
-      if (alive) setAiring(info);
-    });
-    return () => { alive = false; };
-  }, [excited]);
 
   return (
     <div>
@@ -206,7 +193,7 @@ export function ExcitedPage({
             <Card
               key={item.id}
               item={item}
-              airing={item.externalIds?.anilistId ? airing[item.externalIds.anilistId] : undefined}
+              airing={infoFor(item, airing)}
               onOpen={() => onOpen(item)}
             />
           ))}

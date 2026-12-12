@@ -1,5 +1,6 @@
 import { AlertCircle, BookOpen, Clapperboard, Edit2, RotateCcw, Star, Trash2, Tv } from 'lucide-react';
 import { MediaItem, MediaType, UserConfig, displayStatus, typeLabel } from '../types';
+import { AiringInfo, airingLabel, seriesBadge } from '../lib/airing';
 
 function TypeIcon({ mediaType, className }: { mediaType: MediaType; className?: string }) {
   if (mediaType === 'movie') return <Clapperboard className={className} />;
@@ -24,6 +25,7 @@ export function MediaCard({
   item,
   settings,
   view,
+  airing,
   onOpen,
   onEdit,
   onDelete,
@@ -31,11 +33,14 @@ export function MediaCard({
   item: MediaItem;
   settings: UserConfig | null;
   view: 'list' | 'grid';
+  airing?: AiringInfo; // the series' own publishing status (not the user's)
   onOpen: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   const statusColor = settings?.statusConfig[item.status] || '#94a3b8';
+  const badge = seriesBadge(airing);
+  const seriesLine = airingLabel(item, airing);
 
   if (view === 'grid') {
     return (
@@ -45,6 +50,14 @@ export function MediaCard({
       >
         <div className="relative">
           <Cover item={item} className="w-full aspect-[2/3]" />
+          {badge && (
+            <div
+              className="absolute top-2 left-2 bg-white/90 text-stone-700 rounded-md px-1.5 py-0.5 text-[10px] font-bold shadow-sm"
+              title="The series' own status on AniList"
+            >
+              {badge}
+            </div>
+          )}
           {item.isFavorite && (
             <div className="absolute top-2 right-2 bg-white/90 rounded-full p-1 shadow-sm">
               <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
@@ -112,6 +125,11 @@ export function MediaCard({
             <span className="text-xs text-stone-400 uppercase tracking-wider font-semibold">{typeLabel(item.mediaType)}</span>
             {item.author && <span className="text-xs text-stone-400">by {item.author}</span>}
             {item.year && <span className="text-xs text-stone-400">{item.year}</span>}
+            {seriesLine && (
+              <span className="text-xs text-stone-500 font-semibold" title="The series' own status on AniList">
+                · {seriesLine}
+              </span>
+            )}
             {item.tags.map(t => (
               <span key={t} className="px-2 py-0.5 bg-amber-50 text-gold rounded-full text-xs font-medium">{t}</span>
             ))}
