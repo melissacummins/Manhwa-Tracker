@@ -314,7 +314,7 @@ export function DetailModal({
           </div>
 
           {/* More like this */}
-          {(recs.length > 0 || loadingDetails) && (
+          {item.mediaType !== 'book' && (
             <div className="flex flex-col gap-2.5">
               <div className="flex justify-between items-baseline gap-2">
                 <h2 className="m-0 text-[17px] font-extrabold">More like this</h2>
@@ -322,6 +322,12 @@ export function DetailModal({
               </div>
               {loadingDetails && recs.length === 0 ? (
                 <p className="text-sm text-stone-500 m-0">Finding recommendations…</p>
+              ) : recs.length === 0 ? (
+                <p className="text-sm text-stone-500 m-0">
+                  {details
+                    ? 'No new recommendations for this one — everything similar is already on your list, or fans haven\'t suggested any yet.'
+                    : `Couldn't find this title on ${item.mediaType === 'tv' || item.mediaType === 'movie' ? 'TMDB' : 'AniList'} right now.`}
+                </p>
               ) : (
                 <div className="flex gap-2.5 overflow-x-auto -mx-5 px-5 pb-1 [scrollbar-width:none]">
                   {recs.map(({ rec, onList }) => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { collection, db, doc, serverTimestamp, updateDoc } from '../firebase';
-import { MediaItem } from '../types';
+import { MediaItem, typeGroupOf } from '../types';
 import { cn } from '../lib/utils';
 import { addRecommendation } from '../lib/details';
 import { buildDiscover, DiscoverPick, dismissPick, pickKey } from '../lib/discover';
@@ -10,6 +10,10 @@ import { pushOneToMal } from '../lib/malPush';
 import { Cover, Flag, RoundButton } from './ui';
 
 type Filter = 'all' | 'new' | 'plan' | 'finished';
+
+type Section = 'comics' | 'anime';
+const SECTIONS: [Section, string][] = [['comics', 'Manhwa'], ['anime', 'Anime']];
+const SECTION_KEY = 'cc-discover-tab';
 
 const FILTERS: [Filter, string][] = [
   ['all', 'Everything'],
@@ -144,6 +148,13 @@ export function DiscoverPage({
   const [seeds, setSeeds] = useState<MediaItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  const [section, setSection] = useState<Section>(() => {
+    try { return sessionStorage.getItem(SECTION_KEY) === 'anime' ? 'anime' : 'comics'; } catch { return 'comics'; }
+  });
+  const pickSection = (s: Section) => {
+    setSection(s);
+    try { sessionStorage.setItem(SECTION_KEY, s); } catch { /* best-effort */ }
+  };
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -162,13 +173,20 @@ export function DiscoverPage({
     return () => { alive = false; };
   }, [ready, reloadKey]);
 
+  const sectionCounts = useMemo(() => {
+    const c: Record<Section, number> = { comics: 0, anime: 0 };
+    for (const p of picks || []) if (!hidden.has(pickKey(p.rec))) c[typeGroupOf(p.rec.mediaType) === 'anime' ? 'anime' : 'comics']++;
+    return c;
+  }, [picks, hidden]);
+
   const visible = useMemo(() => (picks || []).filter(p => {
     if (hidden.has(pickKey(p.rec))) return false;
+    if ((typeGroupOf(p.rec.mediaType) === 'anime' ? 'anime' : 'comics') !== section) return false;
     if (filter === 'new') return !p.onList;
     if (filter === 'plan') return !!p.onList;
     if (filter === 'finished') return !!p.rec.seriesStatus?.startsWith('Finished');
     return true;
-  }), [picks, hidden, filter]);
+  }), [picks, hidden, filter, section]);
 
   const intro = seeds.length === 0 ? ''
     : seeds.length === 1 ? `Because you loved ${seeds[0].title}.`
@@ -194,7 +212,27 @@ export function DiscoverPage({
         </p>
       </div>
 
-      <div className="px-5 pt-3.5 flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Show">
+      <div className="px-5 pt-3.5">
+        <div role="tablist" aria-label="Recommendation type" className="flex bg-stone-200 rounded-full p-[3px]">
+          {SECTIONS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={section === value}
+              onClick={() => pickSection(value)}
+              className={cn(
+                'flex-1 h-10 rounded-full text-sm',
+                section === value ? 'bg-white text-walnut font-bold shadow-sm' : 'text-stone-600 font-semibold'
+              )}
+            >
+              {label}{picks ? ` ${sectionCounts[value]}` : ''}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="px-5 pt-3 flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Show">
         {FILTERS.map(([value, label]) => (
           <button
             key={value}
@@ -222,7 +260,9 @@ export function DiscoverPage({
           </div>
         ) : visible.length === 0 ? (
           <div className="text-center py-14 bg-white rounded-2xl border border-dashed border-stone-300 text-sm text-stone-500 px-6">
-            Nothing left in this view — try another filter or refresh.
+            {sectionCounts[section] === 0
+              ? `No ${section === 'anime' ? 'anime' : 'manhwa'} picks right now — favorite or rate a few ${section === 'anime' ? 'anime' : 'manhwa'} 4–5 stars, then refresh.`
+              : 'Nothing left in this view — try another filter or refresh.'}
           </div>
         ) : (
           <div className="flex flex-col gap-3">

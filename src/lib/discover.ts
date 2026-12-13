@@ -180,7 +180,8 @@ async function fillDescriptions(picks: DiscoverPick[]): Promise<void> {
   } catch { /* best-effort */ }
 }
 
-export async function buildDiscover(items: MediaItem[], limit = 40): Promise<{ picks: DiscoverPick[]; seeds: MediaItem[] }> {
+// `limit` is per section (manhwa vs anime) so one can't crowd out the other
+export async function buildDiscover(items: MediaItem[], limit = 25): Promise<{ picks: DiscoverPick[]; seeds: MediaItem[] }> {
   const seeds = pickSeeds(items);
   if (seeds.length === 0) return { picks: [], seeds };
   const raw = await fetchCandidates(seeds);
@@ -188,6 +189,7 @@ export async function buildDiscover(items: MediaItem[], limit = 40): Promise<{ p
   const seen = new Set<string>();
 
   const picks: DiscoverPick[] = [];
+  const perGroup: Record<string, number> = {};
   for (const r of raw) {
     if (dismissed.has(pickKey(r.rec))) continue;
     const dedupe = `${typeGroupOf(r.rec.mediaType)}:${normalizeTitle(r.rec.title)}`;
@@ -197,8 +199,10 @@ export async function buildDiscover(items: MediaItem[], limit = 40): Promise<{ p
     // Only Plan-list titles may show; everything else on the list is
     // already read, being read, dropped, or favorited
     if (onList && (onList.status !== 'Plan to Read' || onList.isFavorite)) continue;
+    const group = typeGroupOf(r.rec.mediaType);
+    if ((perGroup[group] ?? 0) >= limit) continue;
+    perGroup[group] = (perGroup[group] ?? 0) + 1;
     picks.push({ rec: r.rec, because: r.because, score: r.score, description: r.description, onList });
-    if (picks.length >= limit) break;
   }
   await fillDescriptions(picks).catch(() => undefined);
   return { picks, seeds };

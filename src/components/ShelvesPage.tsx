@@ -4,11 +4,11 @@
 
 import { useState } from 'react';
 import { ArrowDownUp, Search, SlidersHorizontal, Sparkles, XCircle } from 'lucide-react';
-import { MediaItem, TYPE_GROUPS, TypeGroup, statusLabelFor } from '../types';
+import { MediaItem, TYPE_GROUPS, TypeGroup } from '../types';
 import { AiringInfo, infoFor } from '../lib/airing';
 import { cn } from '../lib/utils';
 import { MediaCard } from './MediaCard';
-import { StatsBar, groupNoun } from './StatsBar';
+import { StatsBar } from './StatsBar';
 import { AddButton, RoundButton } from './ui';
 
 export type SortKey = 'title-asc' | 'title-desc' | 'updated' | 'added' | 'year';
@@ -60,10 +60,6 @@ export function ShelvesPage(props: {
   const [showFilters, setShowFilters] = useState(letterFilter !== 'All' || tagFilter.length > 0);
   const activeExtras = (letterFilter !== 'All' ? 1 : 0) + tagFilter.length + (view === 'list' ? 1 : 0);
 
-  const heading = statusFilter === 'All'
-    ? `${filteredItems.length} ${groupNoun(typeFilter)}`
-    : `${filteredItems.length} ${groupNoun(typeFilter)} · ${statusLabelFor(statusFilter, typeFilter)}`;
-
   return (
     <div className="max-w-xl lg:max-w-6xl mx-auto px-5 pt-5 flex flex-col gap-3.5">
       <div className="flex items-center gap-2.5">
@@ -107,8 +103,7 @@ export function ShelvesPage(props: {
 
       <StatsBar items={typeFiltered} typeFilter={typeFilter} statusFilter={statusFilter} onStatusFilter={setStatusFilter} />
 
-      <div className="flex justify-between items-center gap-2">
-        <span className="text-sm font-bold min-w-0 truncate">{heading}</span>
+      <div className="flex justify-end items-center gap-2">
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <label className="relative h-9 pl-2.5 pr-2 rounded-[10px] border border-shelfline bg-white text-[13px] font-semibold flex items-center gap-1.5 focus-within:border-gold">
             <ArrowDownUp className="w-4 h-4" aria-hidden="true" />
