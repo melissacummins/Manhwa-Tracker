@@ -63,7 +63,7 @@ export function MediaCard({
               <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 p-2 bg-gradient-to-t from-stone-900/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 p-2 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
             <button onClick={(e) => { e.stopPropagation(); onEdit(); }} className="p-2 bg-white/90 text-stone-600 hover:text-gold rounded-xl">
               <Edit2 className="w-4 h-4" />
             </button>

@@ -86,6 +86,8 @@ export interface UserConfig {
   malUsername?: string;
   anilistUsername?: string;
   lastMalSync?: number; // epoch millis of the last successful MAL/AniList pull
+  theme?: string;   // 'library' | 'daylight' | 'midnight'
+  accent?: string;  // accent color name (see lib/theme.ts)
 }
 
 export const DEFAULT_STATUSES = {
