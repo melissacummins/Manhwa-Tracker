@@ -94,7 +94,7 @@ export function GoodreadsModal({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={state === 'running' ? undefined : onClose}
-        className="absolute inset-0 bg-stone-900/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
       />
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}

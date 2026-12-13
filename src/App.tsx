@@ -37,6 +37,7 @@ import { captureTokenFromHash, getStoredToken, pushToAniList } from './lib/anili
 import { captureMalCode, isMalConnected, pushToMal } from './lib/malPush';
 import { syncLists } from './lib/listSync';
 import { syncTokens } from './lib/tokenStore';
+import { applyTheme } from './lib/theme';
 import { AiringInfo, cachedSeriesInfo, fetchAiringInfo, infoFor, seriesKey } from './lib/airing';
 
 // Restore browsing state after a reload — phone browsers discard background
@@ -123,6 +124,11 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  // Theme follows the account setting (every device matches)
+  useEffect(() => {
+    if (settings) applyTheme(settings.theme, settings.accent);
+  }, [settings?.theme, settings?.accent]);
 
   // Data Listeners
   useEffect(() => {
@@ -629,7 +635,7 @@ export default function App() {
                 setIsAddModalOpen(false);
                 setEditingItem(null);
               }}
-              className="absolute inset-0 bg-stone-900/40 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}

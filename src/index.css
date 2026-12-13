@@ -17,6 +17,91 @@
   --color-winedark: #632a36;
 }
 
+/* ------------------------------------------------------------------ Themes
+   Every utility color is a CSS variable, so a theme just redefines the
+   palette. "library" is the original look (the values above). The accent
+   color (--color-gold) drives links, highlights and the soft tints; the
+   amber tints used for highlights are derived from it so they follow.     */
+
+:root {
+  --color-amber-50: color-mix(in oklab, var(--color-gold) 8%, var(--color-white));
+  --color-amber-100: color-mix(in oklab, var(--color-gold) 16%, var(--color-white));
+  --color-amber-200: color-mix(in oklab, var(--color-gold) 26%, var(--color-white));
+  --color-amber-300: color-mix(in oklab, var(--color-gold) 38%, var(--color-white));
+}
+
+/* Daylight: cool and bright */
+:root[data-theme="daylight"] {
+  --color-paper: #f3f4f8;
+  --color-cream: #ffffff;
+  --color-walnut: #171a2c;
+  --color-shelf: #dfe3ee;
+  --color-shelfline: #e6e8f0;
+  --color-gold: #4f46e5;
+  --color-goldsoft: #eef0ff;
+  --color-wine: #c2410c;
+  --color-winedark: #9a3412;
+  --color-stone-50: #f8fafc;
+  --color-stone-100: #f1f5f9;
+  --color-stone-200: #e2e8f0;
+  --color-stone-300: #cbd5e1;
+  --color-stone-400: #94a3b8;
+  --color-stone-500: #64748b;
+  --color-stone-600: #475569;
+  --color-stone-700: #334155;
+  --color-stone-800: #1e293b;
+  --color-stone-900: #0f172a;
+}
+
+/* Midnight: dark, easy on the eyes */
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --color-white: #1b1e2b;
+  --color-paper: #11131c;
+  --color-cream: #171a26;
+  --color-walnut: #e8e9f0;
+  --color-shelf: #343a50;
+  --color-shelfline: #2a2e3f;
+  --color-gold: #a5b4fc;
+  --color-goldsoft: #262b45;
+  --color-wine: #fda4af;
+  --color-winedark: #fb7185;
+  --color-stone-50: #161925;
+  --color-stone-100: #1f2333;
+  --color-stone-200: #2b3044;
+  --color-stone-300: #3a4058;
+  --color-stone-400: #7a8199;
+  --color-stone-500: #9399b0;
+  --color-stone-600: #b0b5c8;
+  --color-stone-700: #c8ccdb;
+  --color-stone-800: #dfe2ec;
+  --color-stone-900: #eef0f6;
+  --color-red-50: #3a1c22;
+  --color-red-100: #4a2229;
+  --color-red-500: #f87171;
+  --color-red-600: #f87171;
+  --color-emerald-50: #13302a;
+  --color-emerald-100: #1b3d35;
+  --color-emerald-600: #34d399;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-sky-700: #7dd3fc;
+}
+
+/* Accent colors — a lighter shade of each on the dark theme */
+:root[data-accent="gold"]   { --color-gold: #9c6b2f; --color-goldsoft: #f4ead9; }
+:root[data-accent="indigo"] { --color-gold: #4f46e5; --color-goldsoft: #eef0ff; }
+:root[data-accent="orange"] { --color-gold: #c2410c; --color-goldsoft: #fff1e8; }
+:root[data-accent="rose"]   { --color-gold: #be185d; --color-goldsoft: #fdecf3; }
+:root[data-accent="teal"]   { --color-gold: #0f766e; --color-goldsoft: #e6f5f3; }
+:root[data-accent="plum"]   { --color-gold: #7c3aed; --color-goldsoft: #f1ebfe; }
+:root[data-theme="midnight"][data-accent="gold"]   { --color-gold: #e0b46e; --color-goldsoft: #2f2a20; }
+:root[data-theme="midnight"][data-accent="indigo"] { --color-gold: #a5b4fc; --color-goldsoft: #262b45; }
+:root[data-theme="midnight"][data-accent="orange"] { --color-gold: #fdba74; --color-goldsoft: #33251c; }
+:root[data-theme="midnight"][data-accent="rose"]   { --color-gold: #f9a8d4; --color-goldsoft: #33202b; }
+:root[data-theme="midnight"][data-accent="teal"]   { --color-gold: #5eead4; --color-goldsoft: #18302d; }
+:root[data-theme="midnight"][data-accent="plum"]   { --color-gold: #c4b5fd; --color-goldsoft: #29223f; }
+
 @layer base {
   body {
     @apply bg-paper text-walnut font-sans;
@@ -29,7 +114,7 @@
   }
 
   .btn-primary {
-    @apply bg-walnut hover:bg-black text-cream px-4 py-2 rounded-xl transition-all font-medium shadow-sm hover:shadow-md active:scale-95;
+    @apply bg-walnut hover:opacity-90 text-cream px-4 py-2 rounded-xl transition-all font-medium shadow-sm hover:shadow-md active:scale-95;
   }
 
   .btn-secondary {
@@ -37,7 +122,7 @@
   }
 
   .btn-wine {
-    @apply bg-wine hover:bg-winedark text-white px-4 py-2 rounded-xl transition-all font-medium shadow-sm hover:shadow-md active:scale-95;
+    @apply bg-wine hover:bg-winedark text-cream px-4 py-2 rounded-xl transition-all font-medium shadow-sm hover:shadow-md active:scale-95;
   }
 
   .kicker {
