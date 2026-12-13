@@ -203,3 +203,23 @@ export async function buildDiscover(items: MediaItem[], limit = 40): Promise<{ p
   await fillDescriptions(picks).catch(() => undefined);
   return { picks, seeds };
 }
+
+// A few picks for the Now screen, straight from the cache Discover already
+// built — no network. Empty until Discover has been opened once.
+export function cachedPicks(items: MediaItem[], limit = 3): DiscoverPick[] {
+  let data: Raw[] = [];
+  try {
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    if (Array.isArray(cached?.data)) data = cached.data;
+  } catch { return []; }
+  const dismissed = loadDismissed();
+  const picks: DiscoverPick[] = [];
+  for (const r of data) {
+    if (dismissed.has(pickKey(r.rec))) continue;
+    const onList = findInLibrary(r.rec, items);
+    if (onList) continue; // "Picked for you" shows only titles new to you
+    picks.push({ rec: r.rec, because: r.because, score: r.score, description: r.description });
+    if (picks.length >= limit) break;
+  }
+  return picks;
+}

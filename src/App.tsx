@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
-import { Plus, Search, LayoutGrid, List, RefreshCw, Sparkles, XCircle } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   auth,
@@ -18,15 +18,14 @@ import {
   handleFirestoreError,
   OperationType
 } from './firebase';
-import { MediaItem, TypeGroup, TYPE_GROUPS, typeGroupOf, statusLabelFor, UserConfig, DEFAULT_STATUSES, normalizeTitle } from './types';
-import { cn } from './lib/utils';
-import { ContinuePage, ExcitedPage } from './components/ContinuePage';
+import { MediaItem, TypeGroup, typeGroupOf, UserConfig, DEFAULT_STATUSES, normalizeTitle } from './types';
+import { ContinuePage } from './components/ContinuePage';
 import { DetailModal } from './components/DetailModal';
 import { DiscoverPage } from './components/DiscoverPage';
-import { Header } from './components/Header';
+import { HubHome } from './components/HubHome';
+import { ShelvesPage, SortKey } from './components/ShelvesPage';
+import { BottomNav, DesktopNav, SectionPage } from './components/ui';
 import { LoginScreen } from './components/LoginScreen';
-import { ShelfHeading, StatsBar } from './components/StatsBar';
-import { MediaCard } from './components/MediaCard';
 import { MediaForm } from './components/MediaForm';
 import { GoodreadsModal } from './components/GoodreadsModal';
 import { MigrationModal } from './components/MigrationModal';
@@ -88,13 +87,17 @@ export default function App() {
   }, []);
   const [editingItem, setEditingItem] = useState<MediaItem | null>(null);
   const [detailItem, setDetailItem] = useState<MediaItem | null>(null);
-  const [sortBy, setSortBy] = useState<'title-asc' | 'title-desc' | 'updated' | 'added' | 'year'>(savedUi.sortBy || 'title-asc');
+  const [sortBy, setSortBy] = useState<SortKey>(savedUi.sortBy || 'title-asc');
   const [letterFilter, setLetterFilter] = useState<string>(savedUi.letterFilter || 'All');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  // The Continue page is home; Shelves is the full collection
-  const [page, setPage] = useState<'continue' | 'excited' | 'shelves' | 'discover'>(
-    savedUi.page === 'shelves' || savedUi.page === 'excited' || savedUi.page === 'discover' ? savedUi.page : 'continue'
+  // The hub is the front door; Now / Shelves / Discover are the Reading &
+  // Watching section
+  const [page, setPage] = useState<'hub' | SectionPage>(
+    savedUi.page === 'shelves' || savedUi.page === 'discover' || savedUi.page === 'continue' ? savedUi.page
+      : savedUi.page === 'excited' ? 'continue' : 'hub'
   );
+  // Each screen starts at the top
+  useEffect(() => { window.scrollTo(0, 0); }, [page]);
 
   // Filtering waits for a typing pause instead of running on every keystroke
   const deferredQuery = useDeferredValue(searchQuery);
@@ -107,13 +110,15 @@ export default function App() {
       }));
     } catch { /* storage full or unavailable — browsing still works */ }
   }, [searchQuery, statusFilter, typeFilter, tagFilter, sortBy, letterFilter, page]);
-  const [view, setView] = useState<'list' | 'grid'>(
-    () => (localStorage.getItem('cc-view') === 'grid' ? 'grid' : 'list')
-  );
+  // Covers by default, as in the redesign (new key so the old list-view
+  // preference doesn't carry over)
+  const [view, setView] = useState<'list' | 'grid'>(() => {
+    try { return localStorage.getItem('cc-view2') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; }
+  });
 
   const setViewPersisted = (v: 'list' | 'grid') => {
     setView(v);
-    localStorage.setItem('cc-view', v);
+    try { localStorage.setItem('cc-view2', v); } catch { /* fine */ }
   };
 
   // Auth Listener
@@ -276,6 +281,8 @@ export default function App() {
   const visibleItems = useMemo(() => filteredItems.slice(0, visibleCount), [filteredItems, visibleCount]);
 
   // Actions
+  const openAdd = () => { setEditingItem(null); setIsAddModalOpen(true); };
+
   const handleDelete = async (id: string) => {
     if (!user || !confirm('Are you sure you want to delete this entry?')) return;
     try {
@@ -375,258 +382,85 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-stone-50">
-      <Header
-        user={user}
-        activePage={page}
-        onNavigate={setPage}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onAdd={() => { setEditingItem(null); setIsAddModalOpen(true); }}
-      />
-
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {page === 'continue' ? (
-          <ContinuePage items={items} airing={airing} onOpen={setDetailItem} />
-        ) : page === 'discover' ? (
-          <DiscoverPage items={items} uid={user.uid} onOpen={setDetailItem} />
-        ) : page === 'excited' ? (
-          <ExcitedPage items={items} airing={airing} onOpen={setDetailItem} />
-        ) : (<>
-        {/* Controls */}
-        <div className="flex flex-col md:flex-row gap-4 mb-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-400" />
-            <input
-              type="text"
-              placeholder="Search by title or alternative name..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-11 py-3 bg-white border border-stone-200 rounded-2xl focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all outline-none"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
-                title="Clear search"
-              >
-                <XCircle className="w-5 h-5" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex gap-2 flex-wrap">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-white border border-stone-200 rounded-2xl px-4 py-3 text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
-            >
-              <option value="All">All Statuses</option>
-              {settings && Object.keys(settings.statusConfig).map(status => (
-                <option key={status} value={status}>{statusLabelFor(status, typeFilter)}</option>
-              ))}
-            </select>
-
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="bg-white border border-stone-200 rounded-2xl px-4 py-3 text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
-              title="Sort"
-            >
-              <option value="title-asc">A → Z</option>
-              <option value="title-desc">Z → A</option>
-              <option value="updated">Recently updated</option>
-              <option value="added">Recently added</option>
-              <option value="year">By year</option>
-            </select>
-
-            <div className="flex rounded-2xl border border-stone-200 bg-white overflow-hidden">
-              <button
-                onClick={() => setViewPersisted('list')}
-                className={cn("px-3 py-3", view === 'list' ? "bg-amber-50 text-gold" : "text-stone-400 hover:text-stone-600")}
-                title="List view"
-              >
-                <List className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setViewPersisted('grid')}
-                className={cn("px-3 py-3", view === 'grid' ? "bg-amber-50 text-gold" : "text-stone-400 hover:text-stone-600")}
-                title="Shelf view"
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-            </div>
-
-            <button
-              onClick={() => setIsNostalgiaOpen(true)}
-              disabled={nostalgiaPool.length === 0}
-              className="btn-wine flex items-center gap-2 disabled:opacity-50"
-              title="Pick something nostalgic"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span className="hidden sm:inline">Pick for me</span>
-            </button>
-
-            <button
-              onClick={() => setIsAddModalOpen(true)}
-              className="btn-primary flex items-center gap-2"
-            >
-              <Plus className="w-5 h-5" />
-              Add
-            </button>
-          </div>
-        </div>
-
-        {/* Media Type Filter */}
-        <div className="flex flex-wrap gap-2 mb-8">
-          <button
-            onClick={() => setTypeFilter('All')}
-            className={cn(
-              "px-3 py-1.5 rounded-full text-xs font-bold border transition-all",
-              typeFilter === 'All'
-                ? "bg-gold border-gold text-white"
-                : "bg-white border-stone-200 text-stone-500 hover:border-amber-300"
-            )}
-          >
-            All
-          </button>
-          {TYPE_GROUPS.map(t => (
-            <button
-              key={t.value}
-              onClick={() => setTypeFilter(t.value)}
-              className={cn(
-                "px-3 py-1.5 rounded-full text-xs font-bold border transition-all",
-                typeFilter === t.value
-                  ? "bg-gold border-gold text-white"
-                  : "bg-white border-stone-200 text-stone-500 hover:border-amber-300"
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Starts-with letter strip */}
-        <div className="flex flex-wrap items-center gap-1 mb-4 -mt-3">
-          <button
-            onClick={() => setLetterFilter('All')}
-            className={cn(
-              "px-2 py-1 rounded-md text-xs font-bold transition-all",
-              letterFilter === 'All' ? "bg-walnut text-cream" : "text-stone-500 hover:bg-stone-100"
-            )}
-          >
-            All
-          </button>
-          {['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => (
-            <button
-              key={l}
-              onClick={() => setLetterFilter(letterFilter === l ? 'All' : l)}
-              disabled={!availableLetters.has(l)}
-              className={cn(
-                "w-6 py-1 rounded-md text-xs font-bold transition-all",
-                letterFilter === l
-                  ? "bg-walnut text-cream"
-                  : availableLetters.has(l)
-                    ? "text-gold hover:bg-goldsoft"
-                    : "text-stone-300 cursor-default"
-              )}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
-
-        {/* Tag Filter */}
-        {allTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 mb-8 -mt-4">
-            <span className="text-xs font-bold text-stone-400 uppercase tracking-wider">Vibes:</span>
-            {allTags.map(t => (
-              <button
-                key={t}
-                onClick={() => setTagFilter(prev =>
-                  prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]
-                )}
-                className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-medium border transition-all",
-                  tagFilter.includes(t)
-                    ? "bg-amber-50 border-amber-300 text-gold"
-                    : "bg-white border-stone-200 text-stone-500 hover:border-amber-300"
-                )}
-              >
-                {t}
-              </button>
-            ))}
-            {tagFilter.length > 0 && (
-              <button onClick={() => setTagFilter([])} className="text-xs text-stone-400 hover:text-stone-600 underline">
-                clear
-              </button>
-            )}
-          </div>
-        )}
-
-        <StatsBar
-          items={typeFiltered}
+    <div className="min-h-screen bg-paper">
+      {page === 'hub' ? (
+        <HubHome
+          items={items}
           settings={settings}
-          typeFilter={typeFilter}
-          statusFilter={statusFilter}
-          onStatusFilter={setStatusFilter}
+          airing={airing}
+          onOpenSection={() => setPage('continue')}
+          onOpenItem={setDetailItem}
+          onSettings={() => setIsSettingsOpen(true)}
         />
-        <ShelfHeading
-          count={filteredItems.length}
-          typeFilter={typeFilter}
-          statusFilter={statusFilter}
-          onClear={() => setStatusFilter('All')}
+      ) : (<>
+        <DesktopNav
+          active={page}
+          onNavigate={setPage}
+          onHub={() => setPage('hub')}
+          onAdd={openAdd}
+          onSettings={() => setIsSettingsOpen(true)}
         />
-
-        {/* List / Shelf */}
-        <div className={cn(
-          view === 'grid'
-            ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"
-            : "grid grid-cols-1 gap-4"
-        )}>
-          {visibleItems.map((item) => (
-            <MediaCard
-              key={item.id}
-              item={item}
-              settings={settings}
-              view={view}
-              airing={infoFor(item, airing)}
-              onOpen={() => setDetailItem(item)}
-              onEdit={() => {
-                setEditingItem(item);
-                setIsAddModalOpen(true);
+        <main className="pb-28 lg:pb-12 lg:pt-4">
+          {page === 'continue' ? (
+            <ContinuePage
+              items={items}
+              airing={airing}
+              onOpen={setDetailItem}
+              onHub={() => setPage('hub')}
+              onAdd={openAdd}
+              onDiscover={() => setPage('discover')}
+              onSeeAll={(kind, q) => {
+                // Narrow to one type when everything in progress is one type
+                const inProgress = items.filter(m => m.status === 'Reading' &&
+                  (kind === 'read') === ['comics', 'books'].includes(typeGroupOf(m.mediaType)));
+                const groups = new Set(inProgress.map(m => typeGroupOf(m.mediaType)));
+                setTypeFilter(groups.size === 1 ? [...groups][0] : 'All');
+                setStatusFilter(q ? 'All' : 'Reading');
+                setLetterFilter('All');
+                setTagFilter([]);
+                setSearchQuery(q || '');
+                setPage('shelves');
               }}
-              onDelete={() => handleDelete(item.id)}
             />
-          ))}
-
-          {filteredItems.length > visibleCount && (
-            <div className="col-span-full flex justify-center pt-2">
-              <button
-                onClick={() => setVisibleCount(c => c + PAGE_SIZE * 2)}
-                className="btn-secondary px-8"
-              >
-                Show more ({filteredItems.length - visibleCount} remaining)
-              </button>
-            </div>
+          ) : page === 'discover' ? (
+            <DiscoverPage items={items} uid={user.uid} onOpen={setDetailItem} />
+          ) : (
+            <ShelvesPage
+              typeFiltered={typeFiltered}
+              filteredItems={filteredItems}
+              visibleItems={visibleItems}
+              airing={airing}
+              typeFilter={typeFilter}
+              setTypeFilter={setTypeFilter}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              searchQuery={searchQuery}
+              setSearchQuery={setSearchQuery}
+              sortBy={sortBy}
+              setSortBy={setSortBy}
+              letterFilter={letterFilter}
+              setLetterFilter={setLetterFilter}
+              availableLetters={availableLetters}
+              allTags={allTags}
+              tagFilter={tagFilter}
+              setTagFilter={setTagFilter}
+              view={view}
+              setView={setViewPersisted}
+              canPickForMe={nostalgiaPool.length > 0}
+              onPickForMe={() => setIsNostalgiaOpen(true)}
+              onShowMore={() => setVisibleCount(c => c + PAGE_SIZE * 2)}
+              onOpen={setDetailItem}
+              onAdd={openAdd}
+            />
           )}
-
-          {filteredItems.length === 0 && (
-            <div className="col-span-full text-center py-20 bg-white rounded-3xl border border-dashed border-stone-300">
-              <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Search className="w-8 h-8 text-stone-400" />
-              </div>
-              <h3 className="text-lg font-medium text-stone-900">Nothing here yet</h3>
-              <p className="text-stone-500">Try adjusting your search or filters, or add something new</p>
-            </div>
-          )}
-        </div>
-        </>)}
-      </main>
+        </main>
+        <BottomNav active={page} onNavigate={setPage} />
+      </>)}
 
       {/* Add/Edit Modal */}
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -638,10 +472,11 @@ export default function App() {
               className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             />
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden"
+              initial={{ opacity: 0, y: 40 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 40 }}
+              transition={{ duration: 0.2 }}
+              className="relative bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl w-full sm:max-w-xl overflow-hidden"
             >
               <MediaForm
                 user={user}

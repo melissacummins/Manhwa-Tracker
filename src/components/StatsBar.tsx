@@ -1,8 +1,8 @@
-import { X } from 'lucide-react';
-import { MediaItem, TypeGroup, UserConfig, isWatchGroup, statusLabelFor, typeGroupOf } from '../types';
+import { MediaItem, TypeGroup, statusLabelFor } from '../types';
+import { STATUS_ORDER, toneFor } from '../lib/status';
 import { cn } from '../lib/utils';
 
-// What the shelf holds, in the words of the active type tab
+// What the shelf holds, in the words of the active type chip
 export function groupNoun(group: TypeGroup | 'All'): string {
   switch (group) {
     case 'comics': return 'manhwa';
@@ -14,67 +14,51 @@ export function groupNoun(group: TypeGroup | 'All'): string {
   }
 }
 
+function shelfLabel(status: string, group: TypeGroup | 'All'): string {
+  const label = statusLabelFor(status, group);
+  // Sentence case to match the tiles ("Plan to read", "On hold")
+  return label.charAt(0) + label.slice(1).toLowerCase();
+}
+
 // The count tiles double as status filters: tap one to show only that
 // status, tap it again (or the "All" tile) to clear.
 export function StatsBar({
   items,
-  settings,
   typeFilter,
   statusFilter,
   onStatusFilter,
 }: {
   items: MediaItem[];
-  settings: UserConfig | null;
   typeFilter: TypeGroup | 'All';
   statusFilter: string;
   onStatusFilter: (status: string) => void;
 }) {
-  const tile = (active: boolean) => cn(
-    "glass-card p-4 text-center transition-all cursor-pointer hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
-    active ? "ring-2 ring-gold shadow-md" : "hover:-translate-y-0.5"
-  );
+  const counts = new Map<string, number>();
+  for (const m of items) counts.set(m.status, (counts.get(m.status) || 0) + 1);
+  const extra = [...counts.keys()].filter(s => !STATUS_ORDER.includes(s));
+  const statuses = [...STATUS_ORDER, ...extra];
+
   return (
-    <div className="mb-8">
-      <div className="text-xs text-stone-400 font-semibold mb-2">Tap a shelf to filter</div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
-        <button
-          type="button"
+    <div className="flex flex-col gap-2">
+      <span className="eyebrow">Tap a shelf to filter</span>
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+        <Tile
+          count={items.length}
+          label={`All ${groupNoun(typeFilter)}`}
+          active={statusFilter === 'All'}
           onClick={() => onStatusFilter('All')}
-          className={tile(statusFilter === 'All')}
-          aria-pressed={statusFilter === 'All'}
-        >
-          <div className="text-2xl font-bold text-gold">{items.length}</div>
-          <div className="text-xs text-stone-500 uppercase tracking-wider font-semibold">All {groupNoun(typeFilter)}</div>
-        </button>
-        {settings && Object.keys(settings.statusConfig).map(status => {
-          const matching = items.filter(m => m.status === status);
-          // On the All view, "Reading" spans two worlds — show the split
-          const showSplit = typeFilter === 'All' && (status === 'Reading' || status === 'Plan to Read');
-          const readCount = showSplit ? matching.filter(m => !isWatchGroup(typeGroupOf(m.mediaType))).length : 0;
-          const watchCount = showSplit ? matching.length - readCount : 0;
+        />
+        {statuses.map(status => {
           const active = statusFilter === status;
           return (
-            <button
-              type="button"
+            <Tile
               key={status}
+              status={status}
+              count={counts.get(status) || 0}
+              label={shelfLabel(status, typeFilter)}
+              active={active}
               onClick={() => onStatusFilter(active ? 'All' : status)}
-              className={tile(active)}
-              aria-pressed={active}
-            >
-              <div className="text-2xl font-bold" style={{ color: settings.statusConfig[status] }}>
-                {matching.length}
-              </div>
-              <div className="text-xs text-stone-500 uppercase tracking-wider font-semibold">
-                {statusLabelFor(status, typeFilter)}
-              </div>
-              {showSplit && matching.length > 0 && (
-                <div className="text-[10px] text-stone-400 mt-0.5">
-                  {status === 'Reading'
-                    ? `${readCount} reading · ${watchCount} watching`
-                    : `${readCount} to read · ${watchCount} to watch`}
-                </div>
-              )}
-            </button>
+            />
           );
         })}
       </div>
@@ -82,31 +66,24 @@ export function StatsBar({
   );
 }
 
-// "12 manhwa · Reading" above the list while a shelf is selected
-export function ShelfHeading({
-  count,
-  typeFilter,
-  statusFilter,
-  onClear,
-}: {
-  count: number;
-  typeFilter: TypeGroup | 'All';
-  statusFilter: string;
-  onClear: () => void;
-}) {
-  if (statusFilter === 'All') return null;
+function Tile({ status, count, label, active, onClick }: { status?: string; count: number; label: string; active: boolean; onClick: () => void }) {
+  const tone = status ? toneFor(status) : null;
   return (
-    <div className="flex items-center gap-3 -mt-4 mb-5">
-      <h2 className="font-serif text-lg font-semibold">
-        {count} {groupNoun(typeFilter)} · {statusLabelFor(statusFilter, typeFilter)}
-      </h2>
-      <button
-        type="button"
-        onClick={onClear}
-        className="flex items-center gap-1 text-xs font-bold text-stone-500 hover:text-stone-800 bg-white border border-stone-200 rounded-full px-2.5 py-1"
-      >
-        <X className="w-3 h-3" /> Show all
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'h-16 rounded-[14px] flex flex-col items-start justify-center px-3 gap-0.5 text-left transition-colors',
+        active
+          ? cn('border-2', tone ? cn(tone.ring, tone.soft) : 'border-gold bg-goldsoft')
+          : 'border border-shelfline bg-white hover:bg-stone-50'
+      )}
+    >
+      <span className={cn('text-xl font-extrabold leading-none', tone ? tone.text : active ? 'text-gold' : 'text-walnut')}>{count}</span>
+      <span className={cn('text-xs leading-tight truncate max-w-full', active ? cn('font-bold', tone ? tone.text : 'text-gold') : 'font-semibold text-stone-600')}>
+        {label}
+      </span>
+    </button>
   );
 }

@@ -6,10 +6,10 @@
 export type ThemeName = 'library' | 'daylight' | 'midnight';
 export type AccentName = 'gold' | 'indigo' | 'orange' | 'rose' | 'teal' | 'plum';
 
-export const THEMES: { value: ThemeName; label: string; blurb: string; accent: AccentName; swatch: [string, string, string] }[] = [
-  { value: 'library', label: 'Library', blurb: 'Warm cream and walnut — the original look.', accent: 'gold', swatch: ['#faf7f2', '#33281f', '#9c6b2f'] },
-  { value: 'daylight', label: 'Daylight', blurb: 'Cool and bright.', accent: 'indigo', swatch: ['#f3f4f8', '#171a2c', '#4f46e5'] },
-  { value: 'midnight', label: 'Midnight', blurb: 'Dark, easy on the eyes for late-night reading.', accent: 'indigo', swatch: ['#11131c', '#e8e9f0', '#a5b4fc'] },
+export const THEMES: { value: ThemeName; label: string; blurb: string; accent: AccentName; swatch: [string, string, string]; dots: string[] }[] = [
+  { value: 'daylight', label: 'Daylight', blurb: 'Cool and bright.', accent: 'indigo', swatch: ['#f3f4f8', '#171a2c', '#4f46e5'], dots: ['#4f46e5', '#c2410c', '#171a2c'] },
+  { value: 'midnight', label: 'Midnight', blurb: 'Dark, easy on the eyes for late-night reading.', accent: 'indigo', swatch: ['#11131c', '#e8e9f0', '#a5b4fc'], dots: ['#11131c', '#a5b4fc', '#fb923c'] },
+  { value: 'library', label: 'Library', blurb: 'The original warm cream and walnut look.', accent: 'gold', swatch: ['#faf7f2', '#33281f', '#9c6b2f'], dots: ['#33281f', '#9c6b2f', '#7c3644'] },
 ];
 
 export const ACCENTS: { value: AccentName; label: string; light: string; dark: string }[] = [
@@ -23,6 +23,9 @@ export const ACCENTS: { value: AccentName; label: string; light: string; dark: s
 
 const KEY = 'cc-theme';
 
+// The redesign's look; Library (the original cream) stays one tap away
+export const DEFAULT_THEME: ThemeName = 'daylight';
+
 export function isTheme(v: unknown): v is ThemeName {
   return THEMES.some(t => t.value === v);
 }
@@ -31,7 +34,7 @@ export function isAccent(v: unknown): v is AccentName {
 }
 
 export function applyTheme(theme?: string | null, accent?: string | null) {
-  const t: ThemeName = isTheme(theme) ? theme : 'library';
+  const t: ThemeName = isTheme(theme) ? theme : DEFAULT_THEME;
   const a: AccentName = isAccent(accent) ? accent : THEMES.find(x => x.value === t)!.accent;
   const root = document.documentElement;
   root.dataset.theme = t;

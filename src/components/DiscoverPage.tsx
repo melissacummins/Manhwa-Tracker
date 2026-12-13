@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { collection, db, doc, serverTimestamp, updateDoc } from '../firebase';
 import { MediaItem } from '../types';
 import { cn } from '../lib/utils';
@@ -7,6 +7,7 @@ import { addRecommendation } from '../lib/details';
 import { buildDiscover, DiscoverPick, dismissPick, pickKey } from '../lib/discover';
 import { pushOneToAniList } from '../lib/anilistPush';
 import { pushOneToMal } from '../lib/malPush';
+import { Cover, Flag, RoundButton } from './ui';
 
 type Filter = 'all' | 'new' | 'plan' | 'finished';
 
@@ -66,70 +67,67 @@ function PickCard({
     }
   };
 
+  const finished = !!rec.seriesStatus?.startsWith('Finished');
   return (
-    <div className="glass-card p-3 sm:p-4 flex gap-3 sm:gap-4">
-      <button
-        type="button"
-        onClick={() => onList && onOpen(onList)}
-        disabled={!onList}
-        className="flex-shrink-0 disabled:cursor-default"
-      >
-        {rec.coverUrl ? (
-          <img src={rec.coverUrl} alt={rec.title} loading="lazy" className="w-20 sm:w-24 aspect-[2/3] object-cover rounded-lg border border-shelfline shadow-sm" />
-        ) : (
-          <div className="w-20 sm:w-24 aspect-[2/3] bg-stone-100 rounded-lg border border-shelfline flex items-center justify-center">
-            <ImageIcon className="w-6 h-6 text-stone-300" />
-          </div>
-        )}
-      </button>
-      <div className="min-w-0 flex-1">
-        <div className={cn("text-[10px] uppercase tracking-wider font-bold", onList ? "text-gold" : "text-stone-400")}>
-          {onList ? 'Already on your plan list' : 'New to you'} · {kindLabel}
-        </div>
-        <h3 className="font-serif font-semibold text-base leading-snug mt-0.5">{rec.title}</h3>
-        {rec.seriesStatus && <div className="text-xs text-stone-500 font-semibold">{rec.seriesStatus}</div>}
-        {pick.description && (
-          <p
-            onClick={() => setExpanded(v => !v)}
-            className={cn("text-xs text-stone-600 leading-relaxed mt-1.5 whitespace-pre-line cursor-pointer", !expanded && "line-clamp-3")}
-            title={expanded ? 'Show less' : 'Show more'}
-          >
-            {pick.description}
-          </p>
-        )}
-        {pick.because.length > 0 && (
-          <div className="text-[11px] text-stone-400 italic mt-1.5">{becauseLine(pick.because)}</div>
-        )}
-        <div className="flex flex-wrap gap-2 mt-2.5">
-          {state === 'done' ? (
-            <span className="text-xs font-bold text-emerald-700 py-1.5">
-              {onList ? (watch ? 'Moved to Watching ✓' : 'Moved to Reading ✓') : `Added to Plan to ${watch ? 'watch' : 'read'} ✓`}
-            </span>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={onList ? start : add}
-                disabled={state === 'busy'}
-                className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50"
-              >
-                {state === 'busy' ? 'Saving…'
-                  : state === 'error' ? 'Try again'
-                  : onList ? (watch ? 'Start watching' : 'Start reading')
-                  : `Add to Plan to ${watch ? 'watch' : 'read'}`}
-              </button>
-              <button
-                type="button"
-                onClick={onDismiss}
-                className="text-xs font-semibold text-stone-500 hover:text-stone-800 bg-white border border-stone-200 rounded-xl px-3 py-1.5"
-              >
-                {onList ? 'Later' : 'Not for me'}
-              </button>
-            </>
+    <article className="bg-white border border-shelfline rounded-[18px] p-3 flex flex-col gap-3">
+      <div className="flex gap-3">
+        <button
+          type="button"
+          onClick={() => onList && onOpen(onList)}
+          disabled={!onList}
+          className="flex-shrink-0 disabled:cursor-default"
+          aria-label={onList ? `Open ${rec.title}` : undefined}
+        >
+          <Cover src={rec.coverUrl} title={rec.title} mediaType={rec.mediaType} className="w-[92px] h-[132px] rounded-[10px]" />
+        </button>
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <span className={cn('text-xs font-bold', onList ? 'text-st-plan' : 'text-gold')}>
+            {onList ? 'Already on your plan list' : 'New to you'} · {kindLabel}
+          </span>
+          <h2 className="m-0 text-[17px] font-extrabold leading-[1.25]">{rec.title}</h2>
+          {rec.seriesStatus && <Flag tone={finished ? 'done' : 'flag'} className="self-start">{rec.seriesStatus}</Flag>}
+          {pick.description && (
+            <p
+              onClick={() => setExpanded(v => !v)}
+              className={cn('m-0 text-[13px] leading-[1.45] text-stone-700 whitespace-pre-line cursor-pointer', !expanded && 'line-clamp-3')}
+              title={expanded ? 'Show less' : 'Show more'}
+            >
+              {pick.description}
+            </p>
           )}
         </div>
       </div>
-    </div>
+      {pick.because.length > 0 && <span className="text-xs text-stone-500">{becauseLine(pick.because)}</span>}
+      {state === 'done' ? (
+        <span className="h-11 flex items-center text-sm font-bold text-st-completed">
+          {onList ? (watch ? 'Moved to Watching ✓' : 'Moved to Reading ✓') : `Added to Plan to ${watch ? 'watch' : 'read'} ✓`}
+        </span>
+      ) : (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onList ? start : add}
+            disabled={state === 'busy'}
+            className={cn(
+              'flex-1 h-11 rounded-xl text-sm font-bold disabled:opacity-50',
+              onList ? 'bg-st-reading text-paper' : 'bg-gold text-onaccent'
+            )}
+          >
+            {state === 'busy' ? 'Saving…'
+              : state === 'error' ? 'Try again'
+              : onList ? (watch ? 'Start watching' : 'Start reading')
+              : `Add to Plan to ${watch ? 'watch' : 'read'}`}
+          </button>
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="h-11 px-3.5 rounded-xl border border-shelfline bg-white text-sm font-semibold hover:bg-stone-50"
+          >
+            {onList ? 'Later' : 'Not for me'}
+          </button>
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -172,9 +170,10 @@ export function DiscoverPage({
     return true;
   }), [picks, hidden, filter]);
 
-  const intro = seeds.length > 0
-    ? `Because you loved ${seeds[0].title}${seeds.length > 1 ? ` and ${seeds.length - 1} other favorites and top-rated titles` : ''}.`
-    : '';
+  const intro = seeds.length === 0 ? ''
+    : seeds.length === 1 ? `Because you loved ${seeds[0].title}.`
+    : seeds.length === 2 ? `Because you loved ${seeds[0].title} and ${seeds[1].title}.`
+    : `Because you loved ${seeds[0].title}, ${seeds[1].title} and ${seeds.length - 2} other favorites.`;
 
   const hide = (p: DiscoverPick) => {
     if (!p.onList) dismissPick(pickKey(p.rec)); // "Not for me" sticks; "Later" is just for now
@@ -182,68 +181,57 @@ export function DiscoverPage({
   };
 
   return (
-    <div className="max-w-3xl">
-      <div className="flex items-start justify-between gap-3 mb-2">
-        <h1 className="font-serif text-2xl font-semibold flex items-center gap-2">
-          <Compass className="w-6 h-6 text-gold" /> Discover
-        </h1>
-        <button
-          type="button"
-          onClick={() => { setPicks(null); setHidden(new Set()); setReloadKey(k => k + 1); }}
-          className="p-2 text-stone-400 hover:text-stone-700 hover:bg-stone-100 rounded-xl"
-          title="Refresh"
-        >
-          <RefreshCw className="w-4 h-4" />
-        </button>
+    <div className="max-w-xl lg:max-w-3xl mx-auto">
+      <div className="px-5 pt-5 flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="m-0 text-2xl font-extrabold">Discover</h1>
+          <RoundButton label="Refresh picks" onClick={() => { setPicks(null); setHidden(new Set()); setReloadKey(k => k + 1); }}>
+            <RefreshCw className="w-[18px] h-[18px]" aria-hidden="true" />
+          </RoundButton>
+        </div>
+        <p className="m-0 text-sm text-stone-500 leading-[1.45]">
+          {intro} Nothing you've completed, dropped or favorited shows up here.
+        </p>
       </div>
-      <p className="text-sm text-stone-500 mb-4">
-        {intro} Nothing you've completed, dropped or favorited shows up here. Picks come from AniList fans' recommendations.
-      </p>
 
-      <div className="flex flex-wrap gap-2 mb-5">
+      <div className="px-5 pt-3.5 flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Show">
         {FILTERS.map(([value, label]) => (
           <button
             key={value}
+            type="button"
+            role="radio"
+            aria-checked={filter === value}
             onClick={() => setFilter(value)}
-            className={cn(
-              "px-3 py-1 rounded-full text-xs font-bold border transition-all",
-              filter === value
-                ? "bg-goldsoft border-shelf text-gold"
-                : "bg-white border-stone-200 text-stone-500 hover:border-amber-300"
-            )}
+            className={cn(filter === value ? 'chip-on' : 'chip', '!text-[13px]')}
           >
             {label}
           </button>
         ))}
       </div>
 
-      {error ? (
-        <div className="text-sm text-stone-600 bg-white border border-stone-200 rounded-2xl p-5">{error}</div>
-      ) : picks === null ? (
-        <div className="text-sm text-stone-500 flex items-center gap-2 py-10">
-          <RefreshCw className="w-4 h-4 animate-spin" /> Finding things you'll like…
-        </div>
-      ) : seeds.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-3xl border border-dashed border-stone-300 text-stone-500 px-6">
-          Favorite a few manhwa or anime (or rate them 4–5 stars) and recommendations will show up here.
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-3xl border border-dashed border-stone-300 text-stone-500 px-6">
-          Nothing left in this view — try another filter or refresh.
-        </div>
-      ) : (
-        <div className="grid gap-3">
-          {visible.map(p => (
-            <PickCard
-              key={pickKey(p.rec)}
-              pick={p}
-              uid={uid}
-              onOpen={onOpen}
-              onDismiss={() => hide(p)}
-            />
-          ))}
-        </div>
-      )}
+      <div className="px-5 pt-4">
+        {error ? (
+          <div className="text-sm text-stone-600 bg-white border border-shelfline rounded-2xl p-5">{error}</div>
+        ) : picks === null ? (
+          <div className="text-sm text-stone-500 flex items-center gap-2 py-10">
+            <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" /> Finding things you'll like…
+          </div>
+        ) : seeds.length === 0 ? (
+          <div className="text-center py-14 bg-white rounded-2xl border border-dashed border-stone-300 text-sm text-stone-500 px-6">
+            Favorite a few manhwa or anime (or rate them 4–5 stars) and recommendations will show up here.
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="text-center py-14 bg-white rounded-2xl border border-dashed border-stone-300 text-sm text-stone-500 px-6">
+            Nothing left in this view — try another filter or refresh.
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {visible.map(p => (
+              <PickCard key={pickKey(p.rec)} pick={p} uid={uid} onOpen={onOpen} onDismiss={() => hide(p)} />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
