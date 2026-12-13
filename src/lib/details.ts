@@ -53,6 +53,8 @@ const ANILIST_FIELDS = `
 
 const BY_ID = `query ($id: Int) { Media(id: $id) { ${ANILIST_FIELDS} } }`;
 const BY_MAL = `query ($id: Int, $type: MediaType) { Media(idMal: $id, type: $type) { ${ANILIST_FIELDS} } }`;
+// Entries added by hand have no ids — fall back to AniList's best title match
+const BY_SEARCH = `query ($search: String, $type: MediaType) { Media(search: $search, type: $type, format_not: NOVEL) { ${ANILIST_FIELDS} } }`;
 
 // AniList descriptions carry <br>, <i> and the odd "(Source: …)" line
 export function cleanDescription(raw: string | null | undefined): string | null {
@@ -82,6 +84,10 @@ function cacheKey(item: MediaItem): string | null {
   if ((group === 'comics' || group === 'anime') && ids.anilistId) return `a:${ids.anilistId}`;
   if ((group === 'comics' || group === 'anime') && ids.malId) return `m:${group}:${ids.malId}`;
   if ((item.mediaType === 'tv' || item.mediaType === 'movie') && ids.tmdbId) return `t:${item.mediaType}:${ids.tmdbId}`;
+  const name = normalizeTitle(item.title);
+  if (!name) return null;
+  if (group === 'comics' || group === 'anime') return `as:${group}:${name}`;
+  if (item.mediaType === 'tv' || item.mediaType === 'movie') return `t:${item.mediaType}:s:${name}`;
   return null;
 }
 
@@ -92,9 +98,12 @@ function readCache(): Record<string, SeriesDetails> {
 async function fromAniList(item: MediaItem): Promise<SeriesDetails | null> {
   const ids = item.externalIds || {};
   const anime = item.mediaType === 'anime';
+  const type = anime ? 'ANIME' : 'MANGA';
   const res = await anilistRequest(ids.anilistId
     ? { query: BY_ID, variables: { id: ids.anilistId } }
-    : { query: BY_MAL, variables: { id: ids.malId, type: anime ? 'ANIME' : 'MANGA' } });
+    : ids.malId
+      ? { query: BY_MAL, variables: { id: ids.malId, type } }
+      : { query: BY_SEARCH, variables: { search: item.title, type } });
   if (!res.ok) return null;
   const m = (await res.json())?.data?.Media;
   if (!m) return null;
@@ -125,10 +134,17 @@ async function fromAniList(item: MediaItem): Promise<SeriesDetails | null> {
 
 async function fromTmdb(item: MediaItem): Promise<SeriesDetails | null> {
   const apiKey = import.meta.env.VITE_TMDB_API_KEY;
-  const id = item.externalIds?.tmdbId;
-  if (!apiKey || !id) return null;
   const kind = item.mediaType === 'tv' ? 'tv' : 'movie';
+  if (!apiKey) return null;
   const key = encodeURIComponent(apiKey);
+  let id = item.externalIds?.tmdbId;
+  if (!id) {
+    // Entries added by hand have no TMDB id — use TMDB's best title match
+    const q = `https://api.themoviedb.org/3/search/${kind}?api_key=${key}&query=${encodeURIComponent(item.title)}${item.year ? `&${kind === 'tv' ? 'first_air_date_year' : 'year'}=${item.year}` : ''}`;
+    const found = await fetch(q).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    id = found?.results?.[0]?.id;
+    if (!id) return null;
+  }
   const [infoRes, recRes] = await Promise.all([
     fetch(`https://api.themoviedb.org/3/${kind}/${id}?api_key=${key}`),
     fetch(`https://api.themoviedb.org/3/${kind}/${id}/recommendations?api_key=${key}`),

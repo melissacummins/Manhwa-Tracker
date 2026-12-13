@@ -1,210 +1,185 @@
+// "Now" — the Reading & Watching home: search, what you're in the middle of
+// (Reading / Watching tabs, four at a time), a few picks, and the ⚡ list.
+
 import { useMemo, useState } from 'react';
-import { Image as ImageIcon, Zap } from 'lucide-react';
-import { MediaItem, typeGroupOf } from '../types';
-import { AiringInfo, airingLabel, infoFor } from '../lib/airing';
+import { Search, XCircle, Zap } from 'lucide-react';
+import { MediaItem, normalizeTitle, typeGroupOf } from '../types';
+import { AiringInfo, infoFor } from '../lib/airing';
+import { cachedPicks } from '../lib/discover';
 import { cn } from '../lib/utils';
+import { AddButton, BackButton, Cover, RowCard } from './ui';
 
-const SECTION_CAP = 12;
-type SortMode = 'recent' | 'neglected' | 'az';
-
-function agoLabel(item: MediaItem): { text: string; fresh: boolean } {
-  const ms = item.updatedAt?.toMillis?.();
-  if (!ms) return { text: '', fresh: false };
-  const days = Math.floor((Date.now() - ms) / 86400000);
-  if (days <= 0) return { text: 'today', fresh: true };
-  if (days === 1) return { text: 'yesterday', fresh: true };
-  if (days < 7) return { text: `${days} days ago`, fresh: true };
-  if (days < 30) return { text: `${Math.floor(days / 7)} week${days < 14 ? '' : 's'} ago`, fresh: false };
-  if (days < 365) return { text: `${Math.floor(days / 30)} month${days < 60 ? '' : 's'} ago 💤`, fresh: false };
-  return { text: 'over a year ago 💤', fresh: false };
-}
-
-function Card({ item, airing, onOpen }: { item: MediaItem; airing?: AiringInfo; onOpen: () => void }) {
-  const ago = agoLabel(item);
-  const info = airingLabel(item, airing);
-  return (
-    <button
-      onClick={onOpen}
-      className="flex gap-3 items-start bg-white border border-shelfline rounded-xl p-2.5 text-left shadow-sm hover:shadow-md transition-all min-w-0"
-    >
-      {item.coverUrl ? (
-        <img src={item.coverUrl} alt={item.title} loading="lazy" className="w-12 h-[72px] object-cover rounded-md border border-shelfline shadow flex-shrink-0" />
-      ) : (
-        <div className="w-12 h-[72px] bg-stone-100 rounded-md border border-shelfline flex items-center justify-center flex-shrink-0">
-          <ImageIcon className="w-4 h-4 text-stone-300" />
-        </div>
-      )}
-      <div className="min-w-0">
-        <div className="font-serif font-semibold text-[13px] leading-snug line-clamp-2">{item.title}</div>
-        {item.author && <div className="text-[11px] text-stone-500 line-clamp-1">{item.author}</div>}
-        <div className={cn("text-[11px] mt-1", ago.fresh ? "text-sky-700 font-semibold" : "text-stone-400 italic")}>
-          {ago.text}
-        </div>
-        {info && <div className="text-[11px] text-gold font-semibold mt-0.5">{info}</div>}
-      </div>
-    </button>
-  );
-}
-
-function Section({
-  title,
-  items,
-  airing,
-  sortMode,
-  onOpen,
-}: {
-  title: string;
-  items: MediaItem[];
-  airing: Record<string, AiringInfo>;
-  sortMode: SortMode;
-  onOpen: (item: MediaItem) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-
-  const sorted = useMemo(() => {
-    const list = [...items];
-    switch (sortMode) {
-      case 'neglected': return list.sort((a, b) => (a.updatedAt?.toMillis?.() ?? 0) - (b.updatedAt?.toMillis?.() ?? 0));
-      case 'az': return list.sort((a, b) => a.title.localeCompare(b.title));
-      default: return list.sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
-    }
-  }, [items, sortMode]);
-
-  if (items.length === 0) return null;
-  const visible = expanded ? sorted : sorted.slice(0, SECTION_CAP);
-  const hidden = sorted.length - visible.length;
-
-  return (
-    <div className="mb-10">
-      <div className="kicker mb-4">{title} <span className="normal-case tracking-normal font-semibold text-stone-400">· {items.length}</span></div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-        {visible.map(item => (
-          <Card
-            key={item.id}
-            item={item}
-            airing={infoFor(item, airing)}
-            onOpen={() => onOpen(item)}
-          />
-        ))}
-        {hidden > 0 && (
-          <button
-            onClick={() => setExpanded(true)}
-            className="flex flex-col items-center justify-center border-[1.5px] border-dashed border-shelf rounded-xl bg-goldsoft/60 text-gold font-bold text-sm py-6 hover:bg-goldsoft transition-colors"
-          >
-            +{hidden} more
-            <span className="text-[10px] font-semibold text-stone-400">show all</span>
-          </button>
-        )}
-        {expanded && sorted.length > SECTION_CAP && (
-          <button
-            onClick={() => setExpanded(false)}
-            className="flex items-center justify-center border-[1.5px] border-dashed border-shelfline rounded-xl text-stone-400 font-semibold text-xs py-6 hover:text-stone-600 transition-colors"
-          >
-            collapse
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
+const SHOWN = 4;
+const updatedMs = (m: MediaItem) => m.updatedAt?.toMillis?.() ?? 0;
+const isReadKind = (m: MediaItem) => ['comics', 'books'].includes(typeGroupOf(m.mediaType));
 
 export function ContinuePage({
   items,
   airing,
   onOpen,
+  onHub,
+  onAdd,
+  onSeeAll,
+  onDiscover,
 }: {
   items: MediaItem[];
   airing: Record<string, AiringInfo>;
   onOpen: (item: MediaItem) => void;
+  onHub: () => void;
+  onAdd: () => void;
+  onSeeAll: (kind: 'read' | 'watch', query?: string) => void;
+  onDiscover: () => void;
 }) {
-  const reading = useMemo(
-    () => items.filter(m => m.status === 'Reading' && typeGroupOf(m.mediaType) === 'comics'),
+  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'read' | 'watch'>(() => {
+    try { return sessionStorage.getItem('cc-now-tab') === 'watch' ? 'watch' : 'read'; } catch { return 'read'; }
+  });
+  const pickTab = (t: 'read' | 'watch') => {
+    setTab(t);
+    try { sessionStorage.setItem('cc-now-tab', t); } catch { /* fine */ }
+  };
+
+  const inProgress = useMemo(
+    () => items.filter(m => m.status === 'Reading').sort((a, b) => updatedMs(b) - updatedMs(a)),
     [items]
   );
-  const books = useMemo(
-    () => items.filter(m => m.status === 'Reading' && typeGroupOf(m.mediaType) === 'books'),
-    [items]
-  );
-  const watching = useMemo(
-    () => items.filter(m => m.status === 'Reading' && !['comics', 'books'].includes(typeGroupOf(m.mediaType))),
-    [items]
-  );
-  const [sortMode, setSortMode] = useState<SortMode>('recent');
+  const reading = useMemo(() => inProgress.filter(isReadKind), [inProgress]);
+  const watching = useMemo(() => inProgress.filter(m => !isReadKind(m)), [inProgress]);
+  const list = tab === 'read' ? reading : watching;
+
+  const excited = useMemo(() => items.filter(m => m.isExcited).sort((a, b) => updatedMs(b) - updatedMs(a)), [items]);
+  const picks = useMemo(() => cachedPicks(items, 3), [items]);
+
+  const results = useMemo(() => {
+    const q = normalizeTitle(query);
+    if (!q) return [];
+    return items.filter(m => [m.title, ...m.alternativeTitles, m.author || ''].some(n => normalizeTitle(n).includes(q)));
+  }, [items, query]);
 
   return (
-    <div>
-      <div className="flex items-center gap-2 mb-6">
-        <span className="text-xs font-bold text-stone-400 uppercase tracking-wider">Sort:</span>
-        {([['recent', 'Recent first'], ['az', 'A → Z']] as [SortMode, string][]).map(([mode, label]) => (
-          <button
-            key={mode}
-            onClick={() => setSortMode(mode)}
-            className={cn(
-              "px-3 py-1 rounded-full text-xs font-bold border transition-all",
-              sortMode === mode
-                ? "bg-goldsoft border-shelf text-gold"
-                : "bg-white border-stone-200 text-stone-500 hover:border-amber-300"
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <Section title="Currently Reading" items={reading} airing={airing} sortMode={sortMode} onOpen={onOpen} />
-      <Section title="Books" items={books} airing={airing} sortMode={sortMode} onOpen={onOpen} />
-      <Section title="Currently Watching" items={watching} airing={airing} sortMode={sortMode} onOpen={onOpen} />
-
-      {reading.length === 0 && books.length === 0 && watching.length === 0 && (
-        <div className="text-center py-20 bg-white rounded-3xl border border-dashed border-stone-300 text-stone-500">
-          Nothing in progress — mark something as Reading or Watching and it'll appear here.
+    <div className="max-w-xl lg:max-w-3xl mx-auto">
+      <div className="px-5 pt-5 flex flex-col gap-3.5">
+        <div className="flex items-center gap-2.5 lg:hidden">
+          <BackButton onClick={onHub} />
+          <h1 className="m-0 text-[22px] font-extrabold flex-1 leading-tight">Reading &amp; Watching</h1>
+          <AddButton onClick={onAdd} />
         </div>
-      )}
-    </div>
-  );
-}
-
-// The ⚡ anticipation list, as its own tab so it never gets buried
-export function ExcitedPage({
-  items,
-  airing,
-  onOpen,
-}: {
-  items: MediaItem[];
-  airing: Record<string, AiringInfo>;
-  onOpen: (item: MediaItem) => void;
-}) {
-  const excited = useMemo(
-    () => [...items.filter(m => m.isExcited)]
-      .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0)),
-    [items]
-  );
-
-
-  return (
-    <div>
-      <div className="kicker mb-4">
-        <span className="flex items-center gap-1.5">Most Excited For <Zap className="w-3 h-3 fill-current text-wine" /></span>
-        <span className="normal-case tracking-normal font-semibold text-stone-400">· {excited.length}</span>
+        <label className="flex items-center gap-2.5 bg-white border border-shelfline rounded-[14px] px-3.5 h-[46px] focus-within:border-gold">
+          <Search className="w-[18px] h-[18px] text-stone-500" aria-hidden="true" />
+          <input
+            type="text"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Find a title on your list"
+            aria-label="Find a title on your list"
+            className="border-0 outline-none bg-transparent text-[15px] flex-1 min-w-0 placeholder:text-stone-500"
+          />
+          {query && (
+            <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="text-stone-400 hover:text-stone-600">
+              <XCircle className="w-5 h-5" />
+            </button>
+          )}
+        </label>
       </div>
-      {excited.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-          {excited.map(item => (
-            <Card
-              key={item.id}
-              item={item}
-              airing={infoFor(item, airing)}
-              onOpen={() => onOpen(item)}
-            />
+
+      {query.trim() ? (
+        <div className="px-5 pt-4 flex flex-col gap-2.5">
+          <span className="eyebrow">{results.length} on your list</span>
+          {results.slice(0, 30).map(m => (
+            <RowCard key={m.id} item={m} airing={infoFor(m, airing)} onOpen={() => onOpen(m)} />
           ))}
+          {results.length > 30 && (
+            <button type="button" onClick={() => onSeeAll(tab, query)} className="h-11 rounded-[14px] border border-shelfline bg-white text-sm font-bold">
+              See all {results.length} in Shelves
+            </button>
+          )}
+          {results.length === 0 && (
+            <p className="text-sm text-stone-500 text-center py-6">Nothing on your list matches “{query.trim()}”.</p>
+          )}
         </div>
-      ) : (
-        <div className="text-center py-20 bg-white rounded-3xl border border-dashed border-stone-300 text-stone-500 px-6">
-          <Zap className="w-8 h-8 mx-auto mb-3 text-wine fill-current" />
-          Nothing pinned yet — open any title you're hyped for, hit <b>Edit</b>, and tap
-          <b> “Pin to Most Excited For”</b>. It'll show up here.
-        </div>
-      )}
+      ) : (<>
+        <section className="px-5 pt-[18px] flex flex-col gap-3">
+          <div className="flex justify-between items-center gap-3">
+            <h2 className="m-0 text-lg font-extrabold">Continue</h2>
+            <div role="tablist" aria-label="Continue list" className="flex bg-stone-200 rounded-full p-[3px]">
+              {([['read', 'Reading', reading.length], ['watch', 'Watching', watching.length]] as const).map(([value, label, count]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === value}
+                  onClick={() => pickTab(value)}
+                  className={cn(
+                    'h-9 px-3.5 rounded-full text-[13px]',
+                    tab === value ? 'bg-white text-walnut font-bold shadow-sm' : 'text-stone-600 font-semibold'
+                  )}
+                >
+                  {label} {count}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {list.length === 0 ? (
+            <div className="bg-white border border-dashed border-stone-300 rounded-2xl p-6 text-center text-sm text-stone-500">
+              Nothing in progress — mark something as {tab === 'read' ? 'Reading' : 'Watching'} and it'll show up here.
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {list.slice(0, SHOWN).map(m => (
+                <RowCard key={m.id} item={m} airing={infoFor(m, airing)} onOpen={() => onOpen(m)} />
+              ))}
+            </div>
+          )}
+          {list.length > SHOWN && (
+            <button
+              type="button"
+              onClick={() => onSeeAll(tab)}
+              className="h-11 rounded-[14px] border border-shelfline bg-white text-sm font-bold text-gold hover:bg-stone-100 transition-colors"
+            >
+              See all {list.length} you're {tab === 'read' ? 'reading' : 'watching'}
+            </button>
+          )}
+        </section>
+
+        <section className="px-5 pt-5 flex flex-col gap-3">
+          <div className="flex justify-between items-baseline">
+            <h2 className="m-0 text-lg font-extrabold">Picked for you</h2>
+            <button type="button" onClick={onDiscover} className="text-[13px] font-semibold text-gold hover:underline">Discover</button>
+          </div>
+          {picks.length > 0 ? (
+            <div className="grid grid-cols-3 gap-2.5">
+              {picks.map(p => (
+                <button key={`${p.rec.source}-${p.rec.id}`} type="button" onClick={onDiscover} className="text-left flex flex-col gap-1.5">
+                  <Cover src={p.rec.coverUrl} title={p.rec.title} mediaType={p.rec.mediaType} className="w-full h-32 rounded-xl" />
+                  <span className="text-xs font-bold leading-tight line-clamp-2">{p.rec.title}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onDiscover}
+              className="bg-white border border-shelfline rounded-2xl p-4 text-left text-sm text-stone-600 hover:shadow-sm"
+            >
+              Open <b className="text-gold">Discover</b> to get picks based on your favorites — they'll show up here too.
+            </button>
+          )}
+        </section>
+
+        {excited.length > 0 && (
+          <section className="px-5 pt-5 flex flex-col gap-3">
+            <h2 className="m-0 text-lg font-extrabold flex items-center gap-1.5">
+              Most excited for <Zap className="w-4 h-4 text-flag fill-current" aria-hidden="true" />
+            </h2>
+            <div className="flex flex-col gap-2.5">
+              {excited.map(m => (
+                <RowCard key={m.id} item={m} airing={infoFor(m, airing)} onOpen={() => onOpen(m)} />
+              ))}
+            </div>
+          </section>
+        )}
+      </>)}
     </div>
   );
 }
