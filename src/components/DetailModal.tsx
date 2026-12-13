@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, Check, Edit2, ExternalLink, Image as ImageIcon, RotateCcw, Star, Trash2, XCircle, Zap } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MediaItem, UserConfig, displayStatus, typeLabel } from '../types';
 import { cn } from '../lib/utils';
 import { AiringInfo, fetchTvSeriesSummary, seriesSummary } from '../lib/airing';
+import { Recommendation, SeriesDetails, addRecommendation, fetchSeriesDetails, findInLibrary } from '../lib/details';
 
 function CopyText({ text, className }: { text: string; className?: string }) {
   const [copied, setCopied] = useState(false);
@@ -28,6 +29,9 @@ export function DetailModal({
   item,
   settings,
   airing,
+  uid,
+  library,
+  onOpenItem,
   onClose,
   onEdit,
   onDelete,
@@ -35,6 +39,9 @@ export function DetailModal({
   item: MediaItem;
   settings: UserConfig | null;
   airing?: AiringInfo; // the series' own publishing status
+  uid: string;
+  library: MediaItem[];
+  onOpenItem: (item: MediaItem) => void;
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -56,6 +63,43 @@ export function DetailModal({
     return () => { alive = false; };
   }, [tvId]);
   const series = tvId ? tvSeries : seriesSummary(item, airing);
+
+  // Description, genres and "More like this" (AniList / TMDB)
+  const [details, setDetails] = useState<SeriesDetails | null>(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [showFullDesc, setShowFullDesc] = useState(false);
+  useEffect(() => {
+    setDetails(null);
+    setShowFullDesc(false);
+    let alive = true;
+    setLoadingDetails(item.mediaType !== 'book');
+    fetchSeriesDetails(item).then(d => {
+      if (alive) { setDetails(d); setLoadingDetails(false); }
+    });
+    return () => { alive = false; };
+  }, [item.id, item.externalIds?.anilistId, item.externalIds?.malId, item.externalIds?.tmdbId]);
+
+  // Skip anything already completed, dropped or favorited; flag the rest
+  // that are already on the list
+  const recs = useMemo(() => {
+    if (!details) return [];
+    return details.recommendations
+      .map(rec => ({ rec, onList: findInLibrary(rec, library) }))
+      .filter(({ onList }) => !onList || (!onList.isFavorite && onList.status !== 'Completed' && onList.status !== 'Dropped'))
+      .filter(({ onList }) => onList?.id !== item.id)
+      .slice(0, 10);
+  }, [details, library, item.id]);
+  const [adding, setAdding] = useState<Record<string, 'busy' | 'done' | 'error'>>({});
+  const addRec = async (rec: Recommendation) => {
+    const key = `${rec.source}-${rec.id}`;
+    setAdding(a => ({ ...a, [key]: 'busy' }));
+    try {
+      await addRecommendation(uid, rec);
+      setAdding(a => ({ ...a, [key]: 'done' }));
+    } catch {
+      setAdding(a => ({ ...a, [key]: 'error' }));
+    }
+  };
   const seriesSource = tvId ? 'TMDB' : 'AniList';
   const tmdbUrl = item.externalIds?.tmdbId
     ? `https://www.themoviedb.org/${item.mediaType === 'tv' ? 'tv' : 'movie'}/${item.externalIds.tmdbId}`
@@ -200,6 +244,31 @@ export function DetailModal({
               </div>
             )}
 
+            {details?.description && (
+              <div className="mt-4">
+                <div className="text-[11px] uppercase tracking-wider font-bold text-stone-400">About</div>
+                <p className={cn("text-sm text-stone-700 leading-relaxed mt-1 whitespace-pre-line", !showFullDesc && "line-clamp-3")}>
+                  {details.description}
+                </p>
+                {details.description.length > 180 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFullDesc(v => !v)}
+                    className="text-xs font-bold text-gold hover:underline mt-1"
+                  >
+                    {showFullDesc ? 'Show less' : 'Read more'}
+                  </button>
+                )}
+              </div>
+            )}
+            {details && details.genres.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {details.genres.map(g => (
+                  <span key={g} className="px-2.5 py-0.5 bg-white border border-shelfline text-stone-600 rounded-full text-xs font-medium">{g}</span>
+                ))}
+              </div>
+            )}
+
             {item.tags.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {item.tags.map(t => (
@@ -211,6 +280,63 @@ export function DetailModal({
             {item.notes && (
               <div className="mt-4 text-sm italic text-stone-600 bg-goldsoft border-l-[3px] border-gold rounded-r-lg px-4 py-2.5">
                 &ldquo;{item.notes}&rdquo;
+              </div>
+            )}
+
+            {(recs.length > 0 || loadingDetails) && (
+              <div className="mt-6">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="text-[11px] uppercase tracking-wider font-bold text-stone-400">More like this</div>
+                  <div className="text-[10px] text-stone-400">Hides completed, dropped &amp; favorites</div>
+                </div>
+                {loadingDetails && recs.length === 0 ? (
+                  <div className="text-xs text-stone-400 mt-2">Finding recommendations…</div>
+                ) : (
+                  <div className="flex gap-3 overflow-x-auto pb-2 mt-2 -mx-1 px-1">
+                    {recs.map(({ rec, onList }) => {
+                      const key = `${rec.source}-${rec.id}`;
+                      const state = adding[key];
+                      const planWord = rec.mediaType === 'anime' || rec.mediaType === 'tv' || rec.mediaType === 'movie' ? 'watch' : 'read';
+                      return (
+                        <div key={key} className="flex-shrink-0 w-24">
+                          <button
+                            type="button"
+                            onClick={() => onList && onOpenItem(onList)}
+                            disabled={!onList}
+                            className="block w-full text-left disabled:cursor-default"
+                            title={rec.title}
+                          >
+                            {rec.coverUrl ? (
+                              <img src={rec.coverUrl} alt={rec.title} loading="lazy" className="w-24 h-36 object-cover rounded-lg border border-shelfline shadow-sm" />
+                            ) : (
+                              <div className="w-24 h-36 bg-stone-100 rounded-lg border border-shelfline flex items-center justify-center">
+                                <ImageIcon className="w-6 h-6 text-stone-300" />
+                              </div>
+                            )}
+                            <div className="mt-1 text-[11px] font-semibold text-stone-800 leading-snug line-clamp-2">{rec.title}</div>
+                            {rec.seriesStatus && <div className="text-[10px] text-stone-500">{rec.seriesStatus}</div>}
+                          </button>
+                          {onList ? (
+                            <div className="mt-1 inline-block text-[10px] font-bold text-gold bg-amber-50 border border-amber-100 rounded-md px-1.5 py-0.5">
+                              On your list · {displayStatus(onList.status, onList.mediaType)}
+                            </div>
+                          ) : state === 'done' ? (
+                            <div className="mt-1 text-[10px] font-bold text-emerald-700">Added ✓</div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => addRec(rec)}
+                              disabled={state === 'busy'}
+                              className="mt-1 text-[10px] font-bold text-white bg-gold hover:opacity-90 rounded-md px-1.5 py-1 disabled:opacity-50"
+                            >
+                              {state === 'busy' ? 'Adding…' : state === 'error' ? 'Retry' : `+ Plan to ${planWord}`}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

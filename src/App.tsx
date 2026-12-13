@@ -657,6 +657,9 @@ export default function App() {
             item={items.find(m => m.id === detailItem.id) || detailItem}
             settings={settings}
             airing={infoFor(items.find(m => m.id === detailItem.id) || detailItem, airing)}
+            uid={user.uid}
+            library={items}
+            onOpenItem={setDetailItem}
             onClose={() => setDetailItem(null)}
             onEdit={() => {
               setEditingItem(items.find(m => m.id === detailItem.id) || detailItem);
