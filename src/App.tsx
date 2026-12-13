@@ -22,6 +22,7 @@ import { MediaItem, TypeGroup, TYPE_GROUPS, typeGroupOf, statusLabelFor, UserCon
 import { cn } from './lib/utils';
 import { ContinuePage, ExcitedPage } from './components/ContinuePage';
 import { DetailModal } from './components/DetailModal';
+import { DiscoverPage } from './components/DiscoverPage';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
 import { ShelfHeading, StatsBar } from './components/StatsBar';
@@ -90,8 +91,8 @@ export default function App() {
   const [letterFilter, setLetterFilter] = useState<string>(savedUi.letterFilter || 'All');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   // The Continue page is home; Shelves is the full collection
-  const [page, setPage] = useState<'continue' | 'excited' | 'shelves'>(
-    savedUi.page === 'shelves' || savedUi.page === 'excited' ? savedUi.page : 'continue'
+  const [page, setPage] = useState<'continue' | 'excited' | 'shelves' | 'discover'>(
+    savedUi.page === 'shelves' || savedUi.page === 'excited' || savedUi.page === 'discover' ? savedUi.page : 'continue'
   );
 
   // Filtering waits for a typing pause instead of running on every keystroke
@@ -380,6 +381,8 @@ export default function App() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {page === 'continue' ? (
           <ContinuePage items={items} airing={airing} onOpen={setDetailItem} />
+        ) : page === 'discover' ? (
+          <DiscoverPage items={items} uid={user.uid} onOpen={setDetailItem} />
         ) : page === 'excited' ? (
           <ExcitedPage items={items} airing={airing} onOpen={setDetailItem} />
         ) : (<>
