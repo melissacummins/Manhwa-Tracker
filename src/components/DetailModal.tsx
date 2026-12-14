@@ -10,6 +10,7 @@ import { MediaItem, UserConfig, displayStatus, typeGroupOf, typeLabel } from '..
 import { cn } from '../lib/utils';
 import { AiringInfo, fetchTvSeriesSummary, seriesSummary } from '../lib/airing';
 import { Recommendation, SeriesDetails, addRecommendation, fetchSeriesDetails, findInLibrary, isPreview, previewRec, recToPreview } from '../lib/details';
+import { dismissPick, loadDismissed, pickKey } from '../lib/discover';
 import { STATUS_ORDER, niceStatus, toneFor, updateItem } from '../lib/status';
 import { getStoredToken } from '../lib/anilistPush';
 import { isMalConnected } from '../lib/malPush';
@@ -93,7 +94,7 @@ export function DetailModal({
     setDetails(null);
     setShowFullDesc(false);
     let alive = true;
-    setLoadingDetails(item.mediaType !== 'book');
+    setLoadingDetails(true);
     fetchSeriesDetails(item).then(d => {
       if (alive) { setDetails(d); setLoadingDetails(false); }
     });
@@ -102,14 +103,21 @@ export function DetailModal({
 
   // Skip anything already completed, dropped or favorited; flag the rest
   // that are already on the list
+  // "Not interested" — shared with Discover's "Not for me"
+  const [dismissed, setDismissed] = useState<Set<string>>(() => loadDismissed());
+  const notInterested = (rec: Recommendation) => {
+    dismissPick(pickKey(rec));
+    setDismissed(d => new Set(d).add(pickKey(rec)));
+  };
   const recs = useMemo(() => {
     if (!details) return [];
     return details.recommendations
+      .filter(rec => !dismissed.has(pickKey(rec)))
       .map(rec => ({ rec, onList: findInLibrary(rec, library) }))
       .filter(({ onList }) => !onList || (!onList.isFavorite && onList.status !== 'Completed' && onList.status !== 'Dropped'))
       .filter(({ onList }) => onList?.id !== item.id)
       .slice(0, 10);
-  }, [details, library, item.id]);
+  }, [details, library, item.id, dismissed]);
   const [adding, setAdding] = useState<Record<string, 'busy' | 'done' | 'error'>>({});
   const addRec = async (rec: Recommendation) => {
     const key = `${rec.source}-${rec.id}`;
@@ -224,6 +232,19 @@ export function DetailModal({
                 ))}
               </div>
               {addError && <span className="text-[13px] text-st-dropped">Couldn't add it — check your connection and try again.</span>}
+              {previewRec(item) && (
+                dismissed.has(pickKey(previewRec(item)!)) ? (
+                  <span className="text-[13px] font-semibold text-stone-500">Hidden — it won't be recommended again.</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => notInterested(previewRec(item)!)}
+                    className="self-start h-9 text-[13px] font-semibold text-stone-500 hover:text-st-dropped"
+                  >
+                    Not interested — don't recommend this
+                  </button>
+                )
+              )}
             </div>
           )}
 
@@ -312,6 +333,25 @@ export function DetailModal({
             </div>
           )}
 
+          {/* What the sites rate it */}
+          {details?.ratings && details.ratings.length > 0 && (
+            <div className="flex gap-2 flex-wrap">
+              {details.ratings.map(r => (
+                <a
+                  key={r.site}
+                  href={r.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="bg-white border border-shelfline rounded-[14px] px-3 py-2 flex flex-col min-w-[92px] hover:shadow-sm"
+                >
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-stone-500">{r.site}</span>
+                  <span className="text-[17px] font-extrabold leading-tight">{r.value}</span>
+                  {r.votes ? <span className="text-[11px] text-stone-500">{r.votes.toLocaleString()} ratings</span> : null}
+                </a>
+              ))}
+            </div>
+          )}
+
           {/* About */}
           {(details?.description || (details && details.genres.length > 0)) && (
             <div className="flex flex-col gap-2">
@@ -364,7 +404,7 @@ export function DetailModal({
             <div className="flex flex-col gap-2.5">
               <div className="flex justify-between items-baseline gap-2">
                 <h2 className="m-0 text-[17px] font-extrabold">More like this</h2>
-                <span className="text-xs text-stone-500 text-right">Hides completed, dropped &amp; favorites</span>
+                <span className="text-xs text-stone-500 text-right">Tap × to hide one for good</span>
               </div>
               {loadingDetails && recs.length === 0 ? (
                 <p className="text-sm text-stone-500 m-0">Finding recommendations…</p>
@@ -390,6 +430,19 @@ export function DetailModal({
                           title={rec.title}
                         >
                           <Cover src={rec.coverUrl} title={rec.title} mediaType={rec.mediaType} className="w-full h-[132px] rounded-xl" />
+                          {!onList && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Not interested in ${rec.title}`}
+                              title="Not interested"
+                              onClick={e => { e.stopPropagation(); notInterested(rec); }}
+                              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); notInterested(rec); } }}
+                              className="absolute right-1 top-1 w-8 h-8 rounded-full bg-black/55 text-[#fff] flex items-center justify-center text-base leading-none"
+                            >
+                              ×
+                            </span>
+                          )}
                           {onList && (
                             <span className="absolute left-1.5 top-1.5 text-[11px] font-bold bg-white text-gold px-[7px] py-0.5 rounded-full">
                               {onPlan ? 'On your plan' : displayStatus(onList.status, onList.mediaType)}
