@@ -6,10 +6,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ExternalLink, Pencil, RotateCcw, Star, Trash2, Zap } from 'lucide-react';
 import { motion } from 'motion/react';
-import { MediaItem, UserConfig, displayStatus, typeLabel } from '../types';
+import { MediaItem, UserConfig, displayStatus, typeGroupOf, typeLabel } from '../types';
 import { cn } from '../lib/utils';
 import { AiringInfo, fetchTvSeriesSummary, seriesSummary } from '../lib/airing';
-import { Recommendation, SeriesDetails, addRecommendation, fetchSeriesDetails, findInLibrary } from '../lib/details';
+import { Recommendation, SeriesDetails, addRecommendation, fetchSeriesDetails, findInLibrary, isPreview, previewRec, recToPreview } from '../lib/details';
 import { STATUS_ORDER, niceStatus, toneFor, updateItem } from '../lib/status';
 import { getStoredToken } from '../lib/anilistPush';
 import { isMalConnected } from '../lib/malPush';
@@ -122,7 +122,29 @@ export function DetailModal({
     }
   };
 
-  const synced = [getStoredToken() ? 'AniList' : null, isMalConnected() ? 'MAL' : null].filter(Boolean).join(' + ');
+  // AniList / MAL only track manhwa, manga and anime — movies, TV and books stay in the app
+  const group = typeGroupOf(item.mediaType);
+  const syncable = group === 'comics' || group === 'anime';
+  const synced = syncable ? [getStoredToken() ? 'AniList' : null, isMalConnected() ? 'MAL' : null].filter(Boolean).join(' + ') : '';
+
+  // A recommendation opened before it's on the list: picking a status adds it
+  const preview = isPreview(item);
+  const [addingAs, setAddingAs] = useState<string | null>(null);
+  const [addError, setAddError] = useState(false);
+  const addPreviewAs = async (status: string) => {
+    const rec = previewRec(item);
+    if (!rec || addingAs) return;
+    setAddingAs(status);
+    setAddError(false);
+    try {
+      const id = await addRecommendation(uid, rec, status);
+      onOpenItem({ ...item, id, status, statusChangedAt: Date.now() });
+    } catch {
+      setAddError(true);
+    } finally {
+      setAddingAs(null);
+    }
+  };
   const kicker = [typeLabel(item.mediaType), item.year].filter(Boolean).join(' · ');
 
   // Scroll back to the top when hopping to another title from "More like this"
@@ -160,9 +182,9 @@ export function DetailModal({
               <button type="button" onClick={onClose} aria-label="Back" className="w-11 h-11 rounded-full bg-[#fff]/20 text-[#fff] flex items-center justify-center hover:bg-[#fff]/30">
                 <ChevronLeft className="w-5 h-5" aria-hidden="true" />
               </button>
-              <button type="button" onClick={onEdit} aria-label="Edit details" className="w-11 h-11 rounded-full bg-[#fff]/20 text-[#fff] flex items-center justify-center hover:bg-[#fff]/30">
+              {!preview && <button type="button" onClick={onEdit} aria-label="Edit details" className="w-11 h-11 rounded-full bg-[#fff]/20 text-[#fff] flex items-center justify-center hover:bg-[#fff]/30">
                 <Pencil className="w-[18px] h-[18px]" aria-hidden="true" />
-              </button>
+              </button>}
             </div>
             <div className="flex gap-4 items-end translate-y-7">
               <Cover
@@ -181,8 +203,32 @@ export function DetailModal({
         </div>
 
         <div className="px-5 pt-11 pb-8 flex flex-col gap-3.5">
+          {/* Not on the list yet: pick a status to add it */}
+          {preview && (
+            <div className="bg-white border border-shelfline rounded-[18px] p-3.5 flex flex-col gap-3">
+              <div className="flex flex-col gap-0.5">
+                <span className="eyebrow">Not on your list yet</span>
+                <span className="text-[13px] text-stone-500">Tap a status to add it.</span>
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                {STATUS_ORDER.map(s => (
+                  <button
+                    key={s}
+                    type="button"
+                    disabled={!!addingAs}
+                    onClick={() => void addPreviewAs(s)}
+                    className="h-[38px] px-3 rounded-[10px] text-[13px] border border-shelfline bg-white font-semibold hover:bg-stone-50 disabled:opacity-60"
+                  >
+                    {addingAs === s ? 'Adding…' : niceStatus(s, displayStatus('Reading', item.mediaType) === 'Watching')}
+                  </button>
+                ))}
+              </div>
+              {addError && <span className="text-[13px] text-st-dropped">Couldn't add it — check your connection and try again.</span>}
+            </div>
+          )}
+
           {/* Your status */}
-          <div className="bg-white border border-shelfline rounded-[18px] p-3.5 flex flex-col gap-3">
+          {!preview && <div className="bg-white border border-shelfline rounded-[18px] p-3.5 flex flex-col gap-3">
             <div className="flex justify-between items-center gap-2">
               <span className="eyebrow">Your status</span>
               {synced && <span className="text-xs text-stone-500">Synced to {synced}</span>}
@@ -248,7 +294,7 @@ export function DetailModal({
                 );
               })}
             </div>
-          </div>
+          </div>}
 
           {/* The series' own status */}
           {series && (
@@ -291,7 +337,7 @@ export function DetailModal({
           )}
 
           {/* Notes & tags */}
-          <div className="flex flex-col gap-2">
+          {!preview && <div className="flex flex-col gap-2">
             <h2 className="m-0 text-[17px] font-extrabold">Your notes &amp; tags</h2>
             <button
               type="button"
@@ -311,7 +357,7 @@ export function DetailModal({
                 <span className="text-stone-500">Tap to add notes or vibe tags</span>
               )}
             </button>
-          </div>
+          </div>}
 
           {/* More like this */}
           {item.mediaType !== 'book' && (
@@ -339,9 +385,8 @@ export function DetailModal({
                       <div key={key} className="flex-shrink-0 w-[calc((100%-20px)/3)] min-w-[100px] flex flex-col gap-1.5">
                         <button
                           type="button"
-                          onClick={() => onList && onOpenItem(onList)}
-                          disabled={!onList}
-                          className="relative block text-left disabled:cursor-default"
+                          onClick={() => onOpenItem(onList || recToPreview(rec))}
+                          className="relative block text-left"
                           title={rec.title}
                         >
                           <Cover src={rec.coverUrl} title={rec.title} mediaType={rec.mediaType} className="w-full h-[132px] rounded-xl" />
@@ -400,13 +445,13 @@ export function DetailModal({
             </div>
           )}
 
-          <button
+          {!preview && <button
             type="button"
             onClick={onDelete}
             className="self-start mt-2 h-11 flex items-center gap-1.5 text-sm font-semibold text-stone-500 hover:text-st-dropped"
           >
             <Trash2 className="w-4 h-4" aria-hidden="true" /> Remove from your list
-          </button>
+          </button>}
         </div>
       </motion.div>
     </div>

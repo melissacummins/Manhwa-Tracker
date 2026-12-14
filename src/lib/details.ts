@@ -202,8 +202,39 @@ export function findInLibrary(rec: Recommendation, items: MediaItem[]): MediaIte
   });
 }
 
-// One-tap "Add to Plan to Read/Watch" from a recommendation
-export async function addRecommendation(uid: string, rec: Recommendation): Promise<void> {
+// A recommendation opened as a title page before it's on the list
+const PREVIEW_PREFIX = 'preview:';
+const previewRecs = new Map<string, Recommendation>();
+export const isPreview = (item: MediaItem) => item.id.startsWith(PREVIEW_PREFIX);
+export const previewRec = (item: MediaItem) => previewRecs.get(item.id);
+export function recToPreview(rec: Recommendation): MediaItem {
+  const id = `${PREVIEW_PREFIX}${rec.source}-${rec.mediaType}-${rec.id}`;
+  previewRecs.set(id, rec);
+  return {
+    id,
+    mediaType: rec.mediaType,
+    title: rec.title,
+    author: null,
+    alternativeTitles: rec.alternativeTitles,
+    coverUrl: rec.coverUrl,
+    status: '',
+    isFavorite: false,
+    wouldRevisit: false,
+    isExcited: false,
+    rating: null,
+    tags: [],
+    year: rec.year,
+    externalIds: rec.source === 'anilist'
+      ? { anilistId: rec.id, ...(rec.malId ? { malId: rec.malId } : {}) }
+      : { tmdbId: rec.id },
+    notes: '',
+    createdAt: null,
+    updatedAt: null,
+  };
+}
+
+// Add a recommendation to the list (Plan to Read/Watch unless told otherwise)
+export async function addRecommendation(uid: string, rec: Recommendation, status = 'Plan to Read'): Promise<string> {
   const ref = doc(collection(db, 'users', uid, 'media'));
   const data = {
     mediaType: rec.mediaType,
@@ -215,7 +246,7 @@ export async function addRecommendation(uid: string, rec: Recommendation): Promi
     externalIds: rec.source === 'anilist'
       ? { anilistId: rec.id, ...(rec.malId ? { malId: rec.malId } : {}) }
       : { tmdbId: rec.id },
-    status: 'Plan to Read',
+    status,
     isFavorite: false,
     wouldRevisit: false,
     isExcited: false,
@@ -229,4 +260,5 @@ export async function addRecommendation(uid: string, rec: Recommendation): Promi
   await setDoc(ref, data);
   const pushed = { ...data, id: ref.id } as unknown as MediaItem;
   void pushOneToAniList(pushed).then(() => pushOneToMal(pushed));
+  return ref.id;
 }
