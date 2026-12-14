@@ -134,14 +134,30 @@ export function MediaForm({
     const names = new Set([r.title, ...r.alternativeTitles].map(normalizeTitle).filter(Boolean));
     return existingItems.find(m =>
       m.id !== editingItem?.id && (
-        (r.source === 'anilist' && m.externalIds?.anilistId === id) ||
-        (r.source === 'mal' && m.externalIds?.malId === id) ||
+        (r.source === 'anilist' && m.externalIds?.anilistId === id && typeGroupOf(m.mediaType) === group) ||
+        (r.source === 'mal' && m.externalIds?.malId === id && typeGroupOf(m.mediaType) === group) ||
         (r.source === 'tmdb' && m.externalIds?.tmdbId === id && m.mediaType === r.suggestedMediaType) ||
         (r.source === 'googlebooks' && m.externalIds?.googleBooksId === id) ||
         (r.source === 'openlibrary' && m.externalIds?.openLibraryId === id) ||
         (typeGroupOf(m.mediaType) === group && [m.title, ...m.alternativeTitles].some(n => names.has(normalizeTitle(n))))
       )
     );
+  };
+
+  // Switching between manhwa / anime / movie / etc. means a different work on
+  // the list sites — drop the site links (and a picked result) so an anime
+  // never keeps the manhwa's AniList/MAL link, or the other way round
+  const switchGroup = (next: MediaType) => {
+    setMediaType(next);
+    setExternalIds(ids => {
+      const { anilistId: _a, malId: _m, tmdbId: _t, ...rest } = ids;
+      return rest;
+    });
+    if (quick && selectedKey) {
+      setSelectedKey(null);
+      setTitle(query);
+      setAltTitles([]); setCoverUrl(null); setYear(null); setAuthor('');
+    }
   };
 
   const applyResult = (r: MetadataResult) => {
@@ -245,7 +261,7 @@ export function MediaForm({
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  onClick={() => { if (!on) { setMediaType(t.defaultType); setSelectedKey(null); } }}
+                  onClick={() => { if (!on) switchGroup(t.defaultType); }}
                   className={on ? 'chip-on !h-9 !text-[13px]' : 'chip !h-9 !text-[13px]'}
                 >
                   {t.value === 'tv' ? 'TV' : t.label}
@@ -404,7 +420,7 @@ export function MediaForm({
                 key={t.value}
                 type="button"
                 onClick={() => {
-                  if (typeGroupOf(mediaType) !== t.value) setMediaType(t.defaultType);
+                  if (typeGroupOf(mediaType) !== t.value) switchGroup(t.defaultType);
                 }}
                 className={cn(
                   "px-3 py-1.5 rounded-full text-xs font-bold border transition-all",
