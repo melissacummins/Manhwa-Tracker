@@ -3,9 +3,10 @@
 
 import { ReactNode } from 'react';
 import { BookOpen, ChevronLeft, Clapperboard, Compass, Home, Library, Plus, Settings, Tv } from 'lucide-react';
-import { MediaItem, MediaType, typeLabel } from '../types';
+import { MediaItem, MediaType, displayStatus, typeLabel } from '../types';
 import { AiringInfo, airingLabel } from '../lib/airing';
 import { cn } from '../lib/utils';
+import { niceStatus, toneFor } from '../lib/status';
 
 export type SectionPage = 'continue' | 'shelves' | 'discover';
 
@@ -21,6 +22,18 @@ export function Cover({ src, title, mediaType, className }: { src: string | null
     <div className={cn(className, 'bg-stone-200 flex items-center justify-center')} aria-hidden="true">
       <TypeIcon mediaType={mediaType || 'manhwa'} className="w-6 h-6 text-stone-400" />
     </div>
+  );
+}
+
+// Your own status on a cover: a colored border, plus a small label
+export const statusBorder = (item: MediaItem) => cn('border-[3px]', toneFor(item.status).ring);
+const watchesFor = (item: MediaItem) => displayStatus('Reading', item.mediaType) === 'Watching';
+export function StatusPill({ item, className }: { item: MediaItem; className?: string }) {
+  const tone = toneFor(item.status);
+  return (
+    <span className={cn('inline-block text-[11px] font-bold px-[7px] py-0.5 rounded-full whitespace-nowrap text-paper', tone.bg, className)}>
+      {niceStatus(item.status, watchesFor(item))}
+    </span>
   );
 }
 
@@ -67,10 +80,13 @@ export function RowCard({ item, airing, onOpen, extra }: { item: MediaItem; airi
       onClick={onOpen}
       className="w-full text-left bg-white border border-shelfline rounded-2xl p-2.5 flex gap-3 items-center hover:shadow-sm transition-shadow"
     >
-      <Cover src={item.coverUrl} title={item.title} mediaType={item.mediaType} className="w-[54px] h-[76px] rounded-lg flex-shrink-0" />
+      <Cover src={item.coverUrl} title={item.title} mediaType={item.mediaType} className={cn('w-[54px] h-[76px] rounded-lg flex-shrink-0', statusBorder(item))} />
       <div className="flex-1 min-w-0 flex flex-col gap-[5px]">
         <span className="text-[15px] font-bold leading-snug line-clamp-2">{item.title}</span>
-        <SeriesLine item={item} airing={airing} />
+        <div className="flex gap-1.5 items-center flex-wrap">
+          <StatusPill item={item} />
+          <span className="text-[13px] text-stone-500">{typeLabel(item.mediaType)}{item.author ? ` · ${item.author}` : ''}</span>
+        </div>
         {extra}
       </div>
     </button>

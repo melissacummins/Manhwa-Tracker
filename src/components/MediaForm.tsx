@@ -304,7 +304,7 @@ export function MediaForm({
               <span className="eyebrow">
                 Results from {results[0].source === 'anilist' ? 'AniList' : results[0].source === 'mal' ? 'MyAnimeList' : results[0].source === 'tmdb' ? 'TMDB' : results[0].source === 'googlebooks' ? 'Google Books' : 'Open Library'}
               </span>
-              {results.slice(0, 8).map(r => {
+              {results.slice(0, 8).filter(r => !selectedKey || `${r.source}-${r.externalId}` === selectedKey).map(r => {
                 const key = `${r.source}-${r.externalId}`;
                 const on = selectedKey === key;
                 const onList = onListFor(r);
@@ -334,6 +334,14 @@ export function MediaForm({
                   </button>
                 );
               })}
+              {selectedKey && results.length > 1 && (
+                <button type="button" onClick={() => {
+                  setSelectedKey(null);
+                  setTitle(query); setAltTitles([]); setCoverUrl(null); setYear(null); setAuthor(''); setExternalIds({});
+                }} className="self-start text-[13px] font-bold text-gold h-9">
+                  Pick a different one
+                </button>
+              )}
             </div>
           )}
           {searchError && <p className="m-0 text-sm text-stone-500">{searchError}</p>}
@@ -391,7 +399,9 @@ export function MediaForm({
             disabled={saving || !title.trim()}
             className="w-full h-[54px] rounded-2xl bg-gold text-onaccent text-base font-extrabold disabled:opacity-50 truncate px-4"
           >
-            {title.trim() ? `Add ${title.trim()}` : 'Add to your list'}
+            {title.trim()
+              ? `Add as ${status === 'Plan to Read' ? (watchKind ? 'Plan to watch' : 'Plan to read') : displayStatus(status, mediaType)}`
+              : 'Add to your list'}
           </button>
         </div>
       </form>

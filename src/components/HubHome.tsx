@@ -5,7 +5,8 @@ import { useMemo, useState } from 'react';
 import { BookOpenText, Gift, Pill, Plus, Search, Settings, XCircle } from 'lucide-react';
 import { MediaItem, UserConfig, normalizeTitle, typeGroupOf } from '../types';
 import { AiringInfo, infoFor } from '../lib/airing';
-import { Cover, RoundButton, RowCard } from './ui';
+import { cn } from '../lib/utils';
+import { Cover, RoundButton, RowCard, statusBorder } from './ui';
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -164,7 +165,7 @@ export function HubHome({
                   onClick={() => onOpenItem(m)}
                   className="text-left bg-white border border-shelfline rounded-[14px] p-2 flex flex-col gap-1.5 hover:shadow-sm transition-shadow"
                 >
-                  <Cover src={m.coverUrl} title={m.title} mediaType={m.mediaType} className="w-full h-[92px] rounded-[9px]" />
+                  <Cover src={m.coverUrl} title={m.title} mediaType={m.mediaType} className={cn('w-full h-[92px] rounded-[9px]', statusBorder(m))} />
                   <span className="text-xs font-bold leading-tight line-clamp-2">{m.title}</span>
                 </button>
               ))}
