@@ -16,7 +16,8 @@ import { pushOneToAniList } from './anilistPush';
 import { pushOneToMal } from './malPush';
 
 export interface Recommendation {
-  source: 'anilist' | 'tmdb';
+  source: 'anilist' | 'tmdb' | 'openlibrary';
+  author?: string | null;
   id: number;
   malId?: number;
   title: string;
@@ -27,15 +28,38 @@ export interface Recommendation {
   seriesStatus: string | null;
 }
 
+export interface SiteRating {
+  site: string;   // "AniList", "MyAnimeList", "TMDB", "Open Library", "Google Books"
+  value: string;  // already formatted, e.g. "84%", "8.61", "4.3 ★"
+  votes?: number;
+  url?: string;
+}
+
 export interface SeriesDetails {
   description: string | null;
   genres: string[];
   recommendations: Recommendation[];
+  ratings?: SiteRating[];
 }
 
-const CACHE_KEY = 'cc-details-cache';
+// MyAnimeList's score, via Jikan (MAL's free public API) — best-effort
+async function malRating(malId: number | null | undefined, anime: boolean): Promise<SiteRating | null> {
+  if (!malId) return null;
+  try {
+    const res = await fetch(`https://api.jikan.moe/v4/${anime ? 'anime' : 'manga'}/${malId}`);
+    if (!res.ok) return null;
+    const d = (await res.json())?.data;
+    if (!d?.score) return null;
+    return { site: 'MyAnimeList', value: Number(d.score).toFixed(2), votes: d.scored_by || undefined, url: `https://myanimelist.net/${anime ? 'anime' : 'manga'}/${malId}` };
+  } catch {
+    return null;
+  }
+}
+
+const CACHE_KEY = 'cc-details-cache2';
 
 const ANILIST_FIELDS = `
+  id idMal type averageScore popularity
   description(asHtml: false)
   genres
   recommendations(sort: RATING_DESC, perPage: 15) {
@@ -80,6 +104,12 @@ function statusLabel(status: string | null, count: number | null, unit: string):
 
 function cacheKey(item: MediaItem): string | null {
   const ids = item.externalIds || {};
+  if (item.mediaType === 'book') {
+    if (ids.openLibraryId) return `ol:${ids.openLibraryId}`;
+    if (ids.googleBooksId) return `gb:${ids.googleBooksId}`;
+    const name = normalizeTitle(item.title);
+    return name ? `bs:${name}` : null;
+  }
   const group = typeGroupOf(item.mediaType);
   if ((group === 'comics' || group === 'anime') && ids.anilistId) return `a:${ids.anilistId}`;
   if ((group === 'comics' || group === 'anime') && ids.malId) return `m:${group}:${ids.malId}`;
@@ -129,7 +159,49 @@ async function fromAniList(item: MediaItem): Promise<SeriesDetails | null> {
       seriesStatus: statusLabel(r.status, isAnime ? r.episodes : r.chapters, isAnime ? 'ep' : 'ch'),
     });
   }
-  return { description: cleanDescription(m.description), genres: m.genres || [], recommendations };
+  const ratings: SiteRating[] = [];
+  if (m.averageScore) ratings.push({ site: 'AniList', value: `${m.averageScore}%`, url: `https://anilist.co/${m.type === 'ANIME' ? 'anime' : 'manga'}/${m.id}` });
+  const mal = await malRating(m.idMal || ids.malId, m.type === 'ANIME');
+  if (mal) ratings.push(mal);
+  return { description: cleanDescription(m.description), genres: m.genres || [], recommendations, ratings };
+}
+
+// Books: Open Library (description, subjects, reader ratings) and Google
+// Books (its average rating), whichever ids the entry has
+async function fromBooks(item: MediaItem): Promise<SeriesDetails | null> {
+  const ids = item.externalIds || {};
+  let olId = ids.openLibraryId;
+  if (!olId && !ids.googleBooksId) {
+    const q = `https://openlibrary.org/search.json?title=${encodeURIComponent(item.title)}${item.author ? `&author=${encodeURIComponent(item.author)}` : ''}&limit=1&fields=key`;
+    const found = await fetch(q).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const key: string | undefined = found?.docs?.[0]?.key;
+    const n = key?.match(/OL(\d+)W/)?.[1];
+    if (n) olId = Number(n);
+  }
+  let description: string | null = null;
+  let genres: string[] = [];
+  const ratings: SiteRating[] = [];
+  if (olId) {
+    const [work, rating] = await Promise.all([
+      fetch(`https://openlibrary.org/works/OL${olId}W.json`).then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`https://openlibrary.org/works/OL${olId}W/ratings.json`).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    const d = work?.description;
+    description = cleanDescription(typeof d === 'string' ? d : d?.value);
+    genres = (work?.subjects || []).filter((x: string) => x.length < 30).slice(0, 6);
+    if (rating?.summary?.average && rating.summary.count) {
+      ratings.push({ site: 'Open Library', value: `${Number(rating.summary.average).toFixed(1)} ★`, votes: rating.summary.count, url: `https://openlibrary.org/works/OL${olId}W` });
+    }
+  }
+  if (ids.googleBooksId) {
+    const v = await fetch(`https://www.googleapis.com/books/v1/volumes/${encodeURIComponent(ids.googleBooksId)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const info = v?.volumeInfo;
+    if (info?.averageRating && info.ratingsCount) ratings.push({ site: 'Google Books', value: `${Number(info.averageRating).toFixed(1)} ★`, votes: info.ratingsCount, url: `https://books.google.com/books?id=${ids.googleBooksId}` });
+    if (!description) description = cleanDescription(info?.description);
+    if (genres.length === 0) genres = (info?.categories || []).slice(0, 6);
+  }
+  if (!description && genres.length === 0 && ratings.length === 0) return null;
+  return { description, genres, recommendations: [], ratings };
 }
 
 async function fromTmdb(item: MediaItem): Promise<SeriesDetails | null> {
@@ -154,6 +226,9 @@ async function fromTmdb(item: MediaItem): Promise<SeriesDetails | null> {
   const recs = recRes.ok ? (await recRes.json())?.results || [] : [];
   return {
     description: info.overview || null,
+    ratings: info.vote_average && info.vote_count
+      ? [{ site: 'TMDB', value: `${Number(info.vote_average).toFixed(1)} / 10`, votes: info.vote_count, url: `https://www.themoviedb.org/${kind}/${id}` }]
+      : [],
     genres: (info.genres || []).map((g: { name: string }) => g.name),
     recommendations: recs.slice(0, 15).map((r: any): Recommendation => {
       const title: string = kind === 'tv' ? r.name : r.title;
@@ -179,7 +254,9 @@ export async function fetchSeriesDetails(item: MediaItem): Promise<SeriesDetails
   const cache = readCache();
   if (cache[key]) return cache[key];
   try {
-    const details = key.startsWith('t:') ? await fromTmdb(item) : await fromAniList(item);
+    const details = key.startsWith('t:') ? await fromTmdb(item)
+      : item.mediaType === 'book' ? await fromBooks(item)
+      : await fromAniList(item);
     if (details) {
       cache[key] = details;
       try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch { /* best-effort */ }
@@ -198,6 +275,7 @@ export function findInLibrary(rec: Recommendation, items: MediaItem[]): MediaIte
     if (rec.source === 'anilist' && m.externalIds?.anilistId === rec.id && typeGroupOf(m.mediaType) === group) return true;
     if (rec.source === 'anilist' && rec.malId && m.externalIds?.malId === rec.malId && typeGroupOf(m.mediaType) === group) return true;
     if (rec.source === 'tmdb' && m.externalIds?.tmdbId === rec.id && m.mediaType === rec.mediaType) return true;
+    if (rec.source === 'openlibrary' && m.externalIds?.openLibraryId === rec.id) return true;
     return typeGroupOf(m.mediaType) === group && [m.title, ...m.alternativeTitles].some(n => names.has(normalizeTitle(n)));
   });
 }
@@ -214,7 +292,7 @@ export function recToPreview(rec: Recommendation): MediaItem {
     id,
     mediaType: rec.mediaType,
     title: rec.title,
-    author: null,
+    author: rec.author ?? null,
     alternativeTitles: rec.alternativeTitles,
     coverUrl: rec.coverUrl,
     status: '',
@@ -226,6 +304,7 @@ export function recToPreview(rec: Recommendation): MediaItem {
     year: rec.year,
     externalIds: rec.source === 'anilist'
       ? { anilistId: rec.id, ...(rec.malId ? { malId: rec.malId } : {}) }
+      : rec.source === 'openlibrary' ? { openLibraryId: rec.id }
       : { tmdbId: rec.id },
     notes: '',
     createdAt: null,
@@ -239,12 +318,13 @@ export async function addRecommendation(uid: string, rec: Recommendation, status
   const data = {
     mediaType: rec.mediaType,
     title: rec.title,
-    author: null,
+    author: rec.author ?? null,
     alternativeTitles: rec.alternativeTitles,
     coverUrl: rec.coverUrl,
     year: rec.year,
     externalIds: rec.source === 'anilist'
       ? { anilistId: rec.id, ...(rec.malId ? { malId: rec.malId } : {}) }
+      : rec.source === 'openlibrary' ? { openLibraryId: rec.id }
       : { tmdbId: rec.id },
     status,
     isFavorite: false,

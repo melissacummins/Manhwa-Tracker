@@ -93,7 +93,7 @@ export function DetailModal({
     setDetails(null);
     setShowFullDesc(false);
     let alive = true;
-    setLoadingDetails(item.mediaType !== 'book');
+    setLoadingDetails(true);
     fetchSeriesDetails(item).then(d => {
       if (alive) { setDetails(d); setLoadingDetails(false); }
     });
@@ -309,6 +309,25 @@ export function DetailModal({
                 <span className={cn('text-base font-extrabold', seriesEnded ? 'text-flagdeep' : 'text-walnut')}>{series.line}</span>
                 {series.detail && <span className={cn('text-[13px]', seriesEnded ? 'text-flag' : 'text-stone-500')}>{series.detail}</span>}
               </div>
+            </div>
+          )}
+
+          {/* What the sites rate it */}
+          {details?.ratings && details.ratings.length > 0 && (
+            <div className="flex gap-2 flex-wrap">
+              {details.ratings.map(r => (
+                <a
+                  key={r.site}
+                  href={r.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="bg-white border border-shelfline rounded-[14px] px-3 py-2 flex flex-col min-w-[92px] hover:shadow-sm"
+                >
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-stone-500">{r.site}</span>
+                  <span className="text-[17px] font-extrabold leading-tight">{r.value}</span>
+                  {r.votes ? <span className="text-[11px] text-stone-500">{r.votes.toLocaleString()} ratings</span> : null}
+                </a>
+              ))}
             </div>
           )}
 
