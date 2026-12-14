@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { collection, db, doc, serverTimestamp, updateDoc } from '../firebase';
 import { MediaItem, typeGroupOf } from '../types';
 import { cn } from '../lib/utils';
-import { addRecommendation } from '../lib/details';
+import { addRecommendation, recToPreview } from '../lib/details';
 import { buildDiscover, DiscoverPick, dismissPick, pickKey } from '../lib/discover';
 import { pushOneToAniList } from '../lib/anilistPush';
 import { pushOneToMal } from '../lib/malPush';
@@ -77,10 +77,9 @@ function PickCard({
       <div className="flex gap-3">
         <button
           type="button"
-          onClick={() => onList && onOpen(onList)}
-          disabled={!onList}
-          className="flex-shrink-0 disabled:cursor-default"
-          aria-label={onList ? `Open ${rec.title}` : undefined}
+          onClick={() => onOpen(onList || recToPreview(rec))}
+          className="flex-shrink-0"
+          aria-label={`Open ${rec.title}`}
         >
           <Cover src={rec.coverUrl} title={rec.title} mediaType={rec.mediaType} className="w-[92px] h-[132px] rounded-[10px]" />
         </button>
