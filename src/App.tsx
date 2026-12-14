@@ -35,6 +35,7 @@ import { SyncModal } from './components/SyncModal';
 import { captureTokenFromHash, getStoredToken, pushToAniList } from './lib/anilistPush';
 import { captureMalCode, isMalConnected, pushToMal } from './lib/malPush';
 import { syncLists } from './lib/listSync';
+import { repairMixedLinks } from './lib/idRepair';
 import { syncTokens } from './lib/tokenStore';
 import { applyTheme } from './lib/theme';
 import { AiringInfo, cachedSeriesInfo, fetchAiringInfo, infoFor, seriesKey } from './lib/airing';
@@ -167,6 +168,14 @@ export default function App() {
       unsubscribeMedia();
     };
   }, [user]);
+
+  // One-time fix for anime/manhwa entries carrying each other's AniList link
+  const repairTried = useRef(false);
+  useEffect(() => {
+    if (!user || items.length === 0 || repairTried.current) return;
+    repairTried.current = true;
+    void repairMixedLinks(user.uid, items).catch(() => undefined);
+  }, [user, items]);
 
   // Daily auto-sync, once per session: pull MAL + AniList (anime + manga
   // lists), then push deltas out to AniList and MAL where connected. Silent —

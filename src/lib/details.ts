@@ -195,7 +195,7 @@ export function findInLibrary(rec: Recommendation, items: MediaItem[]): MediaIte
   const group = typeGroupOf(rec.mediaType);
   const names = new Set([rec.title, ...rec.alternativeTitles].map(normalizeTitle).filter(Boolean));
   return items.find(m => {
-    if (rec.source === 'anilist' && m.externalIds?.anilistId === rec.id) return true;
+    if (rec.source === 'anilist' && m.externalIds?.anilistId === rec.id && typeGroupOf(m.mediaType) === group) return true;
     if (rec.source === 'anilist' && rec.malId && m.externalIds?.malId === rec.malId && typeGroupOf(m.mediaType) === group) return true;
     if (rec.source === 'tmdb' && m.externalIds?.tmdbId === rec.id && m.mediaType === rec.mediaType) return true;
     return typeGroupOf(m.mediaType) === group && [m.title, ...m.alternativeTitles].some(n => names.has(normalizeTitle(n)));
