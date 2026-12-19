@@ -125,7 +125,7 @@ function readCache(): Record<string, SeriesDetails> {
   try { return JSON.parse(sessionStorage.getItem(CACHE_KEY) || '{}') || {}; } catch { return {}; }
 }
 
-async function fromAniList(item: MediaItem): Promise<SeriesDetails | null> {
+async function fromAniList(item: MediaItem): Promise<(SeriesDetails & { lateMal?: Promise<SiteRating | null> }) | null> {
   const ids = item.externalIds || {};
   const anime = item.mediaType === 'anime';
   const type = anime ? 'ANIME' : 'MANGA';
@@ -161,9 +161,9 @@ async function fromAniList(item: MediaItem): Promise<SeriesDetails | null> {
   }
   const ratings: SiteRating[] = [];
   if (m.averageScore) ratings.push({ site: 'AniList', value: `${m.averageScore}%`, url: `https://anilist.co/${m.type === 'ANIME' ? 'anime' : 'manga'}/${m.id}` });
-  const mal = await malRating(m.idMal || ids.malId, m.type === 'ANIME');
-  if (mal) ratings.push(mal);
-  return { description: cleanDescription(m.description), genres: m.genres || [], recommendations, ratings };
+  // MAL's score comes from Jikan, which is often slow — don't hold the page for it
+  const lateMal = malRating(m.idMal || ids.malId, m.type === 'ANIME');
+  return { description: cleanDescription(m.description), genres: m.genres || [], recommendations, ratings, lateMal };
 }
 
 // Books: Open Library (description, subjects, reader ratings) and Google
@@ -248,19 +248,30 @@ async function fromTmdb(item: MediaItem): Promise<SeriesDetails | null> {
   };
 }
 
-export async function fetchSeriesDetails(item: MediaItem): Promise<SeriesDetails | null> {
+// onLate gets the details again once a slow extra (the MAL score) arrives
+export async function fetchSeriesDetails(item: MediaItem, onLate?: (d: SeriesDetails) => void): Promise<SeriesDetails | null> {
   const key = cacheKey(item);
   if (!key) return null;
   const cache = readCache();
   if (cache[key]) return cache[key];
   try {
-    const details = key.startsWith('t:') ? await fromTmdb(item)
+    const found = key.startsWith('t:') ? await fromTmdb(item)
       : item.mediaType === 'book' ? await fromBooks(item)
       : await fromAniList(item);
-    if (details) {
-      cache[key] = details;
-      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch { /* best-effort */ }
-    }
+    if (!found) return null;
+    const { lateMal, ...details } = found as SeriesDetails & { lateMal?: Promise<SiteRating | null> };
+    const save = (d: SeriesDetails) => {
+      const c = readCache();
+      c[key] = d;
+      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(c)); } catch { /* best-effort */ }
+    };
+    save(details);
+    lateMal?.then(mal => {
+      if (!mal) return;
+      const full = { ...details, ratings: [...(details.ratings || []), mal] };
+      save(full);
+      onLate?.(full);
+    });
     return details;
   } catch {
     return null;
