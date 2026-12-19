@@ -50,7 +50,7 @@ export function DetailModal({
   airing?: AiringInfo; // the series' own publishing status
   uid: string;
   library: MediaItem[];
-  onOpenItem: (item: MediaItem) => void;
+  onOpenItem: (item: MediaItem, replace?: boolean) => void;
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -146,7 +146,7 @@ export function DetailModal({
     setAddError(false);
     try {
       const id = await addRecommendation(uid, rec, status);
-      onOpenItem({ ...item, id, status, statusChangedAt: Date.now() });
+      onOpenItem({ ...item, id, status, statusChangedAt: Date.now() }, true);
     } catch {
       setAddError(true);
     } finally {

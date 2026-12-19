@@ -88,6 +88,34 @@ export default function App() {
   }, []);
   const [editingItem, setEditingItem] = useState<MediaItem | null>(null);
   const [detailItem, setDetailItem] = useState<MediaItem | null>(null);
+  // Titles opened from inside a title page (More like this), so Back
+  // returns to the one you came from instead of the list
+  const [detailTrail, setDetailTrail] = useState<MediaItem[]>([]);
+  const openDetail = (item: MediaItem) => { setDetailTrail([]); setDetailItem(item); };
+  const openFromDetail = (item: MediaItem, replace?: boolean) => {
+    if (!replace && detailItem) setDetailTrail(t => [...t, detailItem]);
+    setDetailItem(item);
+  };
+  const detailBack = useRef<() => boolean>(() => false);
+  detailBack.current = (): boolean => {
+    const prev = detailTrail[detailTrail.length - 1];
+    setDetailTrail(detailTrail.slice(0, -1));
+    setDetailItem(prev || null);
+    return !!prev;
+  };
+  // One history entry while a title page is open, so the phone's Back
+  // gesture steps back through it too instead of leaving the app
+  const detailOpen = detailItem !== null;
+  useEffect(() => {
+    if (!detailOpen) return;
+    history.pushState({ ccDetail: true }, '');
+    const onPop = () => { if (detailBack.current()) history.pushState({ ccDetail: true }, ''); };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (history.state?.ccDetail) history.back();
+    };
+  }, [detailOpen]);
   const [sortBy, setSortBy] = useState<SortKey>(savedUi.sortBy || 'title-asc');
   const [letterFilter, setLetterFilter] = useState<string>(savedUi.letterFilter || 'All');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -398,7 +426,7 @@ export default function App() {
           settings={settings}
           airing={airing}
           onOpenSection={() => setPage('continue')}
-          onOpenItem={setDetailItem}
+          onOpenItem={openDetail}
           onSettings={() => setIsSettingsOpen(true)}
         />
       ) : (<>
@@ -414,7 +442,7 @@ export default function App() {
             <ContinuePage
               items={items}
               airing={airing}
-              onOpen={setDetailItem}
+              onOpen={openDetail}
               onHub={() => setPage('hub')}
               onAdd={openAdd}
               onDiscover={() => setPage('discover')}
@@ -432,7 +460,7 @@ export default function App() {
               }}
             />
           ) : page === 'discover' ? (
-            <DiscoverPage items={items} uid={user.uid} onOpen={setDetailItem} />
+            <DiscoverPage items={items} uid={user.uid} onOpen={openDetail} />
           ) : (
             <ShelvesPage
               typeFiltered={typeFiltered}
@@ -458,7 +486,7 @@ export default function App() {
               canPickForMe={nostalgiaPool.length > 0}
               onPickForMe={() => setIsNostalgiaOpen(true)}
               onShowMore={() => setVisibleCount(c => c + PAGE_SIZE * 2)}
-              onOpen={setDetailItem}
+              onOpen={openDetail}
               onAdd={openAdd}
             />
           )}
@@ -512,8 +540,8 @@ export default function App() {
             airing={infoFor(items.find(m => m.id === detailItem.id) || detailItem, airing)}
             uid={user.uid}
             library={items}
-            onOpenItem={setDetailItem}
-            onClose={() => setDetailItem(null)}
+            onOpenItem={openFromDetail}
+            onClose={() => detailBack.current()}
             onEdit={() => {
               setEditingItem(items.find(m => m.id === detailItem.id) || detailItem);
               setDetailItem(null);
