@@ -95,7 +95,7 @@ export function DetailModal({
     setShowFullDesc(false);
     let alive = true;
     setLoadingDetails(true);
-    fetchSeriesDetails(item).then(d => {
+    fetchSeriesDetails(item, d => { if (alive) setDetails(d); }).then(d => {
       if (alive) { setDetails(d); setLoadingDetails(false); }
     });
     return () => { alive = false; };
