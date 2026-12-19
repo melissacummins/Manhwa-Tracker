@@ -68,7 +68,7 @@ export async function anilistRequest(body: unknown, token?: string | null): Prom
   for (let attempt = 0; attempt < targets.length; attempt++) {
     if (attempt > 1) await sleep(2000);
     try {
-      res = await fetch(targets[attempt], { method: 'POST', headers, body: payload });
+      res = await fetch(targets[attempt], { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(12000) });
     } catch {
       res = null;
       continue;
