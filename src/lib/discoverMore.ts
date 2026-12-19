@@ -13,7 +13,7 @@ interface Raw { rec: Recommendation; because: string[]; score: number; descripti
 const TTL = 24 * 60 * 60 * 1000;
 const SEED_LIMIT = 20;
 
-const json = (url: string) => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+const json = (url: string) => fetch(url, { signal: AbortSignal.timeout(8000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 
 function seedsFor(items: MediaItem[], test: (m: MediaItem) => boolean): MediaItem[] {
   return items

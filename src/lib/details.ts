@@ -46,7 +46,7 @@ export interface SeriesDetails {
 async function malRating(malId: number | null | undefined, anime: boolean): Promise<SiteRating | null> {
   if (!malId) return null;
   try {
-    const res = await fetch(`https://api.jikan.moe/v4/${anime ? 'anime' : 'manga'}/${malId}`);
+    const res = await fetch(`https://api.jikan.moe/v4/${anime ? 'anime' : 'manga'}/${malId}`, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
     const d = (await res.json())?.data;
     if (!d?.score) return null;
@@ -173,7 +173,7 @@ async function fromBooks(item: MediaItem): Promise<SeriesDetails | null> {
   let olId = ids.openLibraryId;
   if (!olId && !ids.googleBooksId) {
     const q = `https://openlibrary.org/search.json?title=${encodeURIComponent(item.title)}${item.author ? `&author=${encodeURIComponent(item.author)}` : ''}&limit=1&fields=key`;
-    const found = await fetch(q).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const found = await fetch(q, { signal: AbortSignal.timeout(8000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const key: string | undefined = found?.docs?.[0]?.key;
     const n = key?.match(/OL(\d+)W/)?.[1];
     if (n) olId = Number(n);
@@ -183,8 +183,8 @@ async function fromBooks(item: MediaItem): Promise<SeriesDetails | null> {
   const ratings: SiteRating[] = [];
   if (olId) {
     const [work, rating] = await Promise.all([
-      fetch(`https://openlibrary.org/works/OL${olId}W.json`).then(r => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(`https://openlibrary.org/works/OL${olId}W/ratings.json`).then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`https://openlibrary.org/works/OL${olId}W.json`, { signal: AbortSignal.timeout(8000) }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`https://openlibrary.org/works/OL${olId}W/ratings.json`, { signal: AbortSignal.timeout(8000) }).then(r => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     const d = work?.description;
     description = cleanDescription(typeof d === 'string' ? d : d?.value);
@@ -194,7 +194,7 @@ async function fromBooks(item: MediaItem): Promise<SeriesDetails | null> {
     }
   }
   if (ids.googleBooksId) {
-    const v = await fetch(`https://www.googleapis.com/books/v1/volumes/${encodeURIComponent(ids.googleBooksId)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const v = await fetch(`https://www.googleapis.com/books/v1/volumes/${encodeURIComponent(ids.googleBooksId)}`, { signal: AbortSignal.timeout(8000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const info = v?.volumeInfo;
     if (info?.averageRating && info.ratingsCount) ratings.push({ site: 'Google Books', value: `${Number(info.averageRating).toFixed(1)} ★`, votes: info.ratingsCount, url: `https://books.google.com/books?id=${ids.googleBooksId}` });
     if (!description) description = cleanDescription(info?.description);
@@ -213,13 +213,13 @@ async function fromTmdb(item: MediaItem): Promise<SeriesDetails | null> {
   if (!id) {
     // Entries added by hand have no TMDB id — use TMDB's best title match
     const q = `https://api.themoviedb.org/3/search/${kind}?api_key=${key}&query=${encodeURIComponent(item.title)}${item.year ? `&${kind === 'tv' ? 'first_air_date_year' : 'year'}=${item.year}` : ''}`;
-    const found = await fetch(q).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const found = await fetch(q, { signal: AbortSignal.timeout(8000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
     id = found?.results?.[0]?.id;
     if (!id) return null;
   }
   const [infoRes, recRes] = await Promise.all([
-    fetch(`https://api.themoviedb.org/3/${kind}/${id}?api_key=${key}`),
-    fetch(`https://api.themoviedb.org/3/${kind}/${id}/recommendations?api_key=${key}`),
+    fetch(`https://api.themoviedb.org/3/${kind}/${id}?api_key=${key}`, { signal: AbortSignal.timeout(8000) }),
+    fetch(`https://api.themoviedb.org/3/${kind}/${id}/recommendations?api_key=${key}`, { signal: AbortSignal.timeout(8000) }),
   ]);
   if (!infoRes.ok) return null;
   const info = await infoRes.json();
