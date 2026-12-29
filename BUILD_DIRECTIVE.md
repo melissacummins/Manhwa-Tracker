@@ -4,7 +4,7 @@
 
 **Hard constraints (apply to every phase):**
 
-1. **No AI/LLM calls at runtime, ever.** Metadata comes from AniList and TMDB. Do not add any `@google/genai`, OpenAI, or Anthropic runtime dependency.
+1. **Metadata comes from AniList and TMDB.** AI features are allowed elsewhere in the app, but any AI key stays behind a server function, never in the browser bundle.
 2. **No new paid services.** Firebase free tier + AniList (free, keyless) + TMDB (free key) only.
 3. **Never commit secrets.** The TMDB key lives in `.env.local` (gitignored). The Firebase service-account JSON used by the migration script must be gitignored (add `*service-account*.json` to `.gitignore` in Phase 0).
 4. **Never delete or mutate the legacy `manhwas` Firestore collection.** Migration copies data to the new structure; the old collection stays untouched as a fallback until Melissa manually confirms and deletes it herself.
