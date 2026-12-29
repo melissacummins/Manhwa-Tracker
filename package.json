@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "migrate": "node scripts/migrate.mjs"
+    "migrate": "node scripts/migrate.mjs",
+    "check:meals": "node --experimental-strip-types scripts/check-meals.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.14",

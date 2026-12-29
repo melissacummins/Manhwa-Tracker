@@ -26,6 +26,7 @@ import { HubHome } from './components/HubHome';
 import { ShelvesPage, SortKey } from './components/ShelvesPage';
 import { BottomNav, DesktopNav, SectionPage } from './components/ui';
 import { LoginScreen } from './components/LoginScreen';
+import { MealsSection } from './components/MealsSection';
 import { MediaForm } from './components/MediaForm';
 import { GoodreadsModal } from './components/GoodreadsModal';
 import { MigrationModal } from './components/MigrationModal';
@@ -37,6 +38,8 @@ import { captureMalCode, isMalConnected, pushToMal } from './lib/malPush';
 import { syncLists } from './lib/listSync';
 import { repairMixedLinks } from './lib/idRepair';
 import { syncTokens } from './lib/tokenStore';
+import { saveMeals, watchMeals } from './lib/mealData';
+import { Change, MealsData } from './lib/meals';
 import { applyTheme } from './lib/theme';
 import { AiringInfo, cachedSeriesInfo, fetchAiringInfo, infoFor, seriesKey } from './lib/airing';
 
@@ -59,6 +62,9 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<MediaItem[]>([]);
   const [settings, setSettings] = useState<UserConfig | null>(null);
+  const [meals, setMeals] = useState<MealsData | null>(null);
+  const [mealsError, setMealsError] = useState<string | null>(null);
+  const [openRecipeId, setOpenRecipeId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>(savedUi.searchQuery || '');
   const [statusFilter, setStatusFilter] = useState<string>(savedUi.statusFilter || 'All');
   const [typeFilter, setTypeFilter] = useState<TypeGroup | 'All'>(() => {
@@ -121,8 +127,8 @@ export default function App() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   // The hub is the front door; Now / Shelves / Discover are the Reading &
   // Watching section
-  const [page, setPage] = useState<'hub' | SectionPage>(
-    savedUi.page === 'shelves' || savedUi.page === 'discover' || savedUi.page === 'continue' ? savedUi.page
+  const [page, setPage] = useState<'hub' | 'meals' | SectionPage>(
+    savedUi.page === 'shelves' || savedUi.page === 'discover' || savedUi.page === 'continue' || savedUi.page === 'meals' ? savedUi.page
       : savedUi.page === 'excited' ? 'continue' : 'hub'
   );
   // Each screen starts at the top
@@ -169,6 +175,7 @@ export default function App() {
     if (!user) {
       setItems([]);
       setSettings(null);
+      setMeals(null);
       return;
     }
 
@@ -191,7 +198,10 @@ export default function App() {
       setItems(data);
     }, (e) => handleFirestoreError(e, OperationType.GET, 'users/media'));
 
+    const unsubscribeMeals = watchMeals(user.uid, setMeals, () => setMealsError('Your recipes could not be loaded. Close the app and open it again.'));
+
     return () => {
+      unsubscribeMeals();
       unsubscribeSettings();
       unsubscribeMedia();
     };
@@ -329,6 +339,11 @@ export default function App() {
     }
   };
 
+  const handleSaveMeals = (changes: Change[]) => {
+    setMealsError(null);
+    saveMeals(user!.uid, changes).catch(() => setMealsError('That change did not save. Please try it again.'));
+  };
+
   const handleExport = () => {
     const dataStr = JSON.stringify(items, null, 2);
     const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
@@ -425,10 +440,21 @@ export default function App() {
           items={items}
           settings={settings}
           airing={airing}
+          meals={meals}
+          onOpenMeals={id => { setOpenRecipeId(id ?? null); setPage('meals'); }}
           onOpenSection={() => setPage('continue')}
           onOpenItem={openDetail}
           onSettings={() => setIsSettingsOpen(true)}
         />
+      ) : page === 'meals' ? (
+        meals ? (
+          <MealsSection data={meals} saveError={mealsError} onSave={handleSaveMeals} openRecipeId={openRecipeId} onHub={() => { setOpenRecipeId(null); setPage('hub'); }} />
+        ) : (
+          <div className="max-w-xl mx-auto px-5 pt-7 flex flex-col gap-4">
+            <button type="button" onClick={() => setPage('hub')} className="btn-secondary self-start">Back to hub</button>
+            <p role="status" className="text-stone-500">{mealsError ?? 'Loading your recipes…'}</p>
+          </div>
+        )
       ) : (<>
         <DesktopNav
           active={page}

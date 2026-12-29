@@ -1,11 +1,13 @@
 // The Life Hub front door: one tile per section. Reading & Watching is the
-// live one; Gift ideas and Medicines mark where future sections will go.
+// first, then Recipes & Meals; Gift ideas and Medicines mark where future sections will go.
 
 import { useMemo, useState } from 'react';
-import { BookOpenText, Gift, Pill, Plus, Search, Settings, XCircle } from 'lucide-react';
+import { BookOpenText, CookingPot, Gift, Pill, Plus, Search, Settings, XCircle } from 'lucide-react';
 import { MediaItem, UserConfig, normalizeTitle, typeGroupOf } from '../types';
 import { AiringInfo, infoFor } from '../lib/airing';
+import { MealsData, ago, checkInDue, dateStr, lastHad, mealName } from '../lib/meals';
 import { cn } from '../lib/utils';
+import { RecipePhoto } from './MealSheets';
 import { Cover, RoundButton, RowCard, statusBorder } from './ui';
 
 function greeting(): string {
@@ -32,6 +34,8 @@ export function HubHome({
   items,
   settings,
   airing,
+  meals,
+  onOpenMeals,
   onOpenSection,
   onOpenItem,
   onSettings,
@@ -39,6 +43,8 @@ export function HubHome({
   items: MediaItem[];
   settings: UserConfig | null;
   airing: Record<string, AiringInfo>;
+  meals: MealsData | null; // null until loaded
+  onOpenMeals: (recipeId?: string) => void;
   onOpenSection: () => void;
   onOpenItem: (item: MediaItem) => void;
   onSettings: () => void;
@@ -59,6 +65,20 @@ export function HubHome({
       .filter(m => [m.title, ...m.alternativeTitles, m.author || ''].some(n => normalizeTitle(n).includes(q)))
       .slice(0, 8);
   }, [items, query]);
+
+  const recipeResults = useMemo(() => {
+    const q = normalizeTitle(query);
+    return q ? Object.values(meals?.recipes ?? {}).filter(r => normalizeTitle(r.name).includes(q)).slice(0, 4) : [];
+  }, [meals, query]);
+
+  const today = dateStr(new Date());
+  const planned = meals?.plan[today];
+  const plannedRecipe = planned && !planned.had ? meals?.recipes[planned.recipeId] : undefined;
+  // Something you've had before, but not for the longest time
+  const forgotten = Object.values(meals?.recipes ?? {})
+    .map(r => ({ name: r.name, last: lastHad(r) }))
+    .filter(r => r.last !== null)
+    .sort((a, b) => a.last!.localeCompare(b.last!))[0];
 
   const synced = syncedLabel(settings?.lastMalSync);
 
@@ -93,7 +113,13 @@ export function HubHome({
 
       {query.trim() ? (
         <div className="flex flex-col gap-2.5">
-          {results.length === 0 ? (
+          {recipeResults.map(r => (
+            <button key={r.id} type="button" onClick={() => onOpenMeals(r.id)} className="w-full text-left bg-white border border-shelfline rounded-2xl p-2.5 flex gap-3 items-center hover:shadow-sm transition-shadow">
+              <RecipePhoto src={r.photoUrl} className="w-[54px] h-[54px] rounded-lg flex-shrink-0" />
+              <span><span className="block text-[15px] font-bold">{r.name}</span><span className="text-[13px] text-stone-500">Recipe · {ago(lastHad(r), today)}</span></span>
+            </button>
+          ))}
+          {results.length === 0 ? recipeResults.length === 0 && (
             <p className="text-sm text-stone-500 text-center py-6">Nothing in the hub matches “{query.trim()}”.</p>
           ) : results.map(m => (
             <RowCard key={m.id} item={m} airing={infoFor(m, airing)} onOpen={() => onOpenItem(m)} />
@@ -122,6 +148,29 @@ export function HubHome({
               {nowFinished > 0 && (
                 <span className="text-[13px] font-semibold bg-flagsoft text-flag px-3 py-1.5 rounded-full">{nowFinished} now finished</span>
               )}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenMeals()}
+            className="col-span-2 text-left bg-white border border-shelfline rounded-[20px] p-[18px] flex flex-col gap-3.5 hover:shadow-sm transition-shadow"
+          >
+            <div className="flex justify-between items-start w-full">
+              <div className="w-11 h-11 rounded-xl bg-flagsoft flex items-center justify-center">
+                <CookingPot className="w-[22px] h-[22px] text-flag" aria-hidden="true" />
+              </div>
+              {meals && checkInDue(meals, today) && (
+                <span className="text-xs font-semibold bg-flagsoft text-flag px-2.5 py-1 rounded-full">What did you use this week?</span>
+              )}
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-xl font-extrabold">Recipes &amp; Meals</span>
+              <span className="text-sm text-stone-500">
+                {plannedRecipe && planned ? `Tonight: ${mealName(plannedRecipe, planned.picks)}`
+                  : forgotten ? `${forgotten.name} was ${ago(forgotten.last, today).toLowerCase()}`
+                    : 'What to make, and when you last had it'}
+              </span>
             </div>
           </button>
 
