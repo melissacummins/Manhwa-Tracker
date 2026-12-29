@@ -7,9 +7,10 @@ Project guidance for Claude Code sessions in this repository.
 Personal "Media Command Center" (React + Vite + Tailwind v4 + Firebase) tracking
 manhwa, manga, movies, and TV with cover images. Read `AUDIT.md` for background
 and `BUILD_DIRECTIVE.md` for the build plan and hard constraints before making
-changes. Key constraints: no AI/LLM calls at runtime (metadata comes from
-AniList/TMDB), no new paid services, never commit secrets, never modify the
-legacy `manhwas` Firestore collection.
+changes. Key constraints: metadata comes from AniList/TMDB, no new paid
+services, never commit secrets, never modify the legacy `manhwas` Firestore
+collection. AI features are allowed (Melissa never set a "no AI" rule); keep any
+AI key behind a server function, never in the browser bundle.
 
 ## Cost rules — IMPORTANT
 
